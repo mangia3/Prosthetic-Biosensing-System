@@ -123,6 +123,10 @@ button svg { width: 16px; height: 16px; flex: none; }
 .gauge .track { stroke: var(--raised); }
 .gauge .fill { stroke: var(--s-fsr); transition: stroke-dasharray 250ms ease-out; }
 .gauge-readout { margin-top: -54px; text-align: center; }
+.level { font-size: 14px; font-weight: 600; color: var(--muted-fg); }
+.level[data-level="light"] { color: #86EFAC; }
+.level[data-level="medium"] { color: var(--warn); }
+.level[data-level="hard"] { color: #FCA5A5; }
 .gauge-scale { display: flex; justify-content: space-between; width: 100%; max-width: 260px; margin-top: var(--space-2); }
 
 /* ---------- conductance ---------- */
@@ -204,6 +208,7 @@ footer { margin-top: var(--space-5); color: var(--muted-fg); font-size: 13px; }
         </svg>
         <div class="gauge-readout">
           <span class="value" id="fsrPct">--</span><span class="unit">%</span>
+          <div class="level" id="fsrLevel" data-level="none">--</div>
           <div class="meta" id="fsrMv">-- mV</div>
         </div>
         <div class="gauge-scale meta" aria-hidden="true"><span>0</span><span>100</span></div>
@@ -412,7 +417,10 @@ function render() {
 
   const pct = last.fsr.pct;
   $("fsrPct").textContent = fmt(pct, 0);
-  $("fsrMv").textContent = `${fmt(last.fsr.mv, 0)} mV`;
+  $("fsrMv").textContent = `${fmt(last.fsr.mv, 0)} mV · raw ${last.fsr.raw ?? "--"}`;
+  const level = last.fsr.level || "none";
+  $("fsrLevel").dataset.level = level;
+  $("fsrLevel").textContent = level === "none" ? "No press" : `${level[0].toUpperCase()}${level.slice(1)} press`;
   const arcPct = Math.max(0, Math.min(100, pct ?? 0));
   const arc = $("fsrArc");
   arc.style.strokeDasharray = `${arcPct} 200`;     // dash grows from the left end
@@ -504,8 +512,11 @@ $("pauseBtn").addEventListener("click", () => {
 $("tareBtn").addEventListener("click", async () => {
   const btn = $("tareBtn");
   btn.disabled = true;
-  try { await getJson("/api/fsr/tare", { method: "POST" }); }
-  catch { alert("Tare failed: device not reachable."); }
+  try {
+    const r = await fetch("/api/fsr/tare", { method: "POST" });
+    const body = await r.json().catch(() => ({}));
+    if (!r.ok) alert(body.error || `Tare failed (HTTP ${r.status}).`);
+  } catch { alert("Tare failed: device not reachable."); }
   finally { btn.disabled = false; }
 });
 
@@ -525,6 +536,7 @@ window.addEventListener("resize", () => render());
     state.periodMs = Math.max(100, info.periodMs || 500);
     $("deviceName").textContent = info.name;
     $("simBadge").hidden = !info.simulated;
+    if (info.simulated) $("simBadge").textContent = `Simulated: ${info.simulated}`;
     $("period").textContent = `${state.periodMs} ms`;
   } catch {}
   try {

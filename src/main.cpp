@@ -59,6 +59,8 @@ SensorReadings sampleSensors() {
   const FsrReading f = fsr.read();
   r.fsrPercent = f.percent;
   r.fsrMillivolts = f.millivolts;
+  r.fsrRaw = f.raw;
+  r.fsrLevel = toString(f.level);
 
   for (int i = 0; i < 2; ++i) {
     const ConductanceReading c = conds[i]->read();
@@ -74,9 +76,10 @@ void setup() {
   Serial.println("\n[boot] ESP32-C6 sensor dashboard");
 
   analog::begin();
-  if (cfg::SIMULATE_SENSORS) {
-    analog::setSimulator(simulateMillivolts);
-    Serial.println("[boot] SIMULATED sensor data (cfg::SIMULATE_SENSORS)");
+  const char* simulated = simulatedSensorList();
+  if (simulated[0]) {
+    analog::setSimulator(simulateMillivolts);  // non-simulated pins still read the ADC
+    Serial.printf("[boot] SIMULATED: %s (cfg::SIMULATE_* in config.h)\n", simulated);
   }
   for (auto* t : temps) t->begin();
 
@@ -89,8 +92,13 @@ void setup() {
   wc.timeoutMs = cfg::WIFI_CONNECT_TIMEOUT_MS;
   const wifisetup::Status ws = wifisetup::begin(wc);
 
-  dashboard.setInfo("ESP32-C6 Sensors", analog::isSimulated(), cfg::SAMPLE_PERIOD_MS);
-  dashboard.onTare([] { fsr.tare(); });
+  dashboard.setInfo("ESP32-C6 Sensors", simulated, cfg::SAMPLE_PERIOD_MS);
+  dashboard.onTare([] {
+    const bool ok = fsr.tare();
+    Serial.printf("[fsr] tare %s (zero = %.0f mV)\n", ok ? "set" : "REJECTED, sensor pressed",
+                  fsr.params().zeroMv);
+    return ok;
+  });
   dashboard.begin(INDEX_HTML, [] () -> const SensorReadings& { return latest; }, &history);
   Serial.printf("[web] dashboard at http://%s/\n", ws.ip.toString().c_str());
 
@@ -106,6 +114,11 @@ void loop() {
     lastSample = millis();
     latest = sampleSensors();
     history.push(latest);
+
+    if (cfg::LOG_FSR_TO_SERIAL) {
+      Serial.printf("raw=%4d  voltage=%4.0f mV  -> %s\n", latest.fsrRaw,
+                    latest.fsrMillivolts, latest.fsrLevel);
+    }
 
     // ---- Your code here: control logic, logging, alarms, etc. ----
     // e.g. if (latest.temperatureC[0] > 40) digitalWrite(FAN_PIN, HIGH);

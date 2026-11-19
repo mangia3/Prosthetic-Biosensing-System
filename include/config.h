@@ -10,10 +10,15 @@
 namespace cfg {
 
 // ---------------------------------------------------------------------------
-// Simulation: 1 = generate fake signals so the dashboard works with nothing
-// wired up. Set to 0 once real sensors are connected.
+// Simulation, per sensor group: true = fake signal (nothing wired),
+// false = read the real pin. Flip each one as you build that sensor.
 // ---------------------------------------------------------------------------
-constexpr bool SIMULATE_SENSORS = true;
+constexpr bool SIMULATE_TEMPERATURE = true;
+constexpr bool SIMULATE_FSR         = false;  // real FSR on GPIO2
+constexpr bool SIMULATE_CONDUCTANCE = true;
+
+// Print the FSR to the serial monitor every sample ("raw=... voltage=... -> ...").
+constexpr bool LOG_FSR_TO_SERIAL = true;
 
 // ---------------------------------------------------------------------------
 // Pins. On the ESP32-C6 only ADC1 exists: GPIO0-GPIO6 are the analog-capable pins.
@@ -51,8 +56,12 @@ inline NtcParams ntcParams() {
 inline FsrParams fsrParams() {
   FsrParams p;
   p.zeroMv      = 0.0f;     // overwritten by the "Tare" button
-  p.fullScaleMv = 3000.0f;  // voltage you consider "100 %" pressure
+  p.fullScaleMv = 3100.0f;  // "100 %" pressure; hard presses on our FSR reach ~3.1 V
   p.smoothing   = 0.3f;     // 0 = no smoothing, closer to 1 = heavier smoothing
+  // Press levels (raw 12-bit counts), same thresholds as the original FSR test sketch.
+  p.lightFromRaw  = 50;
+  p.mediumFromRaw = 1000;
+  p.hardFromRaw   = 2500;
   return p;
 }
 

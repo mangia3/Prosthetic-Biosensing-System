@@ -14,6 +14,8 @@ struct SensorReadings {
   float temperatureC[2] = {NAN, NAN};
   float fsrPercent = NAN;
   float fsrMillivolts = NAN;
+  int fsrRaw = -1;                                // ADC counts, -1 = no reading
+  const char* fsrLevel = nullptr;                 // "none"/"light"/"medium"/"hard"
   float conductanceMillivolts[2] = {NAN, NAN};
   float conductanceMicrosiemens[2] = {NAN, NAN};
 };

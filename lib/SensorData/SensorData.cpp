@@ -35,6 +35,8 @@ size_t toJson(const SensorReadings& r, char* out, size_t outSize) {
   w.raw(",\"temp\":[");  w.num(r.temperatureC[0], 2); w.raw(","); w.num(r.temperatureC[1], 2);
   w.raw("],\"fsr\":{\"pct\":"); w.num(r.fsrPercent, 1);
   w.raw(",\"mv\":");     w.num(r.fsrMillivolts, 0);
+  if (r.fsrRaw >= 0) w.print(",\"raw\":%d", r.fsrRaw); else w.raw(",\"raw\":null");
+  if (r.fsrLevel) w.print(",\"level\":\"%s\"", r.fsrLevel); else w.raw(",\"level\":null");
   w.raw("},\"cond\":[");
   for (int i = 0; i < 2; ++i) {
     if (i) w.raw(",");

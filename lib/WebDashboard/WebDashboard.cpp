@@ -2,9 +2,9 @@
 
 static const char* JSON = "application/json";
 
-void WebDashboard::setInfo(const char* name, bool simulated, uint32_t periodMs) {
+void WebDashboard::setInfo(const char* name, const char* simulated, uint32_t periodMs) {
   name_ = name;
-  simulated_ = simulated;
+  simulated_ = simulated ? simulated : "";
   periodMs_ = periodMs;
 }
 
@@ -27,10 +27,10 @@ void WebDashboard::begin(const char* indexHtml, LatestFn latest, const ReadingHi
 }
 
 void WebDashboard::handleInfo() {
-  char buf[160];
+  char buf[224];
   snprintf(buf, sizeof buf,
-           "{\"name\":\"%s\",\"simulated\":%s,\"periodMs\":%lu,\"historyLen\":%u}",
-           name_, simulated_ ? "true" : "false", (unsigned long)periodMs_,
+           "{\"name\":\"%s\",\"simulated\":\"%s\",\"periodMs\":%lu,\"historyLen\":%u}",
+           name_, simulated_, (unsigned long)periodMs_,
            history_ ? (unsigned)history_->capacity() : 0u);
   server_.send(200, JSON, buf);
 }
@@ -69,6 +69,9 @@ void WebDashboard::handleHistory() {
 }
 
 void WebDashboard::handleTare() {
-  if (tare_) tare_();
+  if (tare_ && !tare_()) {
+    server_.send(409, JSON, "{\"ok\":false,\"error\":\"Release the sensor before taring.\"}");
+    return;
+  }
   server_.send(200, JSON, "{\"ok\":true}");
 }

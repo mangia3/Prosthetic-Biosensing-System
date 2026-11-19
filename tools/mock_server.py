@@ -24,12 +24,14 @@ def sample(t):
     pct = max(0.0, min(100.0, (fsr_mv - tare_mv) / (3000 - tare_mv) * 100))
     c1 = 900 + 250 * math.sin(t / 30) + random.uniform(-12, 12)
     c2 = 1800 + 150 * math.sin(t / 17 + 2) + random.uniform(-12, 12)
+    raw = max(0, min(4095, int(fsr_mv / 3300 * 4095)))
     us = lambda mv: 1e6 / (10000 * (3300 - mv) / mv)
     return {
         "t": round(t, 2),
         "temp": [round(25 + 2.5 * math.sin(t / 20) + random.uniform(-0.05, 0.05), 2),
                  round(28 + 1.7 * math.sin(t / 13 + 1) + random.uniform(-0.05, 0.05), 2)],
-        "fsr": {"pct": round(pct, 1), "mv": round(fsr_mv)},
+        "fsr": {"pct": round(pct, 1), "mv": round(fsr_mv), "raw": raw,
+                "level": "none" if raw < 50 else "light" if raw < 1000 else "medium" if raw < 2500 else "hard"},
         "cond": [{"mv": round(c1), "us": round(us(c1), 1)}, {"mv": round(c2), "us": round(us(c2), 1)}],
     }
 
@@ -56,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/":
             self.send(200, INDEX.read_bytes(), "text/html; charset=utf-8")
         elif self.path == "/api/info":
-            self.send(200, json.dumps({"name": "Mock ESP32-C6", "simulated": True,
+            self.send(200, json.dumps({"name": "Mock ESP32-C6", "simulated": "temperature, pressure, conductance",
                                        "periodMs": PERIOD_MS, "historyLen": 360}))
         elif self.path == "/api/latest":
             self.send(200, json.dumps(history[-1]))
