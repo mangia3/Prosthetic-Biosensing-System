@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensor Dashboard</title>
+<link rel="icon" href="data:,">
+<!--
+  Served from the ESP32-C6's flash. No external CSS/JS/fonts, so it works when
+  the board is its own access point with no internet.
+
+  Data flow: GET /api/info once, GET /api/history once (backfill),
+  then GET /api/latest every sample period. See render() to add a sensor.
+-->
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0F172A;
+  --card: #1B2336;
+  --raised: #272F42;
+  --border: #334155;
+  --grid: #2A3448;
+  --fg: #F8FAFC;
+  --muted-fg: #94A3B8;
+  --accent: #22C55E;
+  --warn: #F59E0B;
+  --danger: #EF4444;
+  --ring: #F8FAFC;
+  /* series: also distinguished by line style / label, never color alone */
+  --s-temp-a: #FB923C;
+  --s-temp-b: #38BDF8;
+  --s-fsr: #22C55E;
+  --s-cond-1: #A78BFA;
+  --s-cond-2: #2DD4BF;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Fira Sans", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Fira Code", Menlo, Consolas, monospace;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
+  --radius: 10px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.5 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1200px; margin: 0 auto; padding: var(--space-4); }
+
+/* ---------- header ---------- */
+header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+header h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+.device { color: var(--muted-fg); font-size: 14px; }
+.spacer { flex: 1; }
+.pill {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
+  font-size: 13px; font-weight: 500; white-space: nowrap; background: var(--card);
+}
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-fg); }
+.pill[data-state="live"] .dot { background: var(--accent); }
+.pill[data-state="stale"] .dot { background: var(--warn); }
+.pill[data-state="offline"] .dot { background: var(--danger); }
+.pill[data-state="offline"] { color: #FCA5A5; }
+.badge-sim { border-color: var(--warn); color: var(--warn); }
+.badge-sim[hidden] { display: none; }
+
+/* ---------- cards ---------- */
+.grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.card {
+  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: var(--space-4); min-width: 0;
+}
+.span-3 { grid-column: 1 / -1; }
+.card-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.card-head h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.card-head .sub { color: var(--muted-fg); font-size: 13px; }
+
+.value { font: 600 32px/1.1 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.unit { font-size: 15px; font-weight: 500; color: var(--muted-fg); margin-left: 2px; }
+.meta { font: 13px/1.4 var(--font-mono); color: var(--muted-fg); font-variant-numeric: tabular-nums; }
+
+/* ---------- buttons ---------- */
+button {
+  font: 500 14px var(--font-sans); color: var(--fg); background: var(--raised);
+  border: 1px solid var(--border); border-radius: 8px; padding: 0 14px; min-height: 44px; min-width: 44px;
+  cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease;
+  display: inline-flex; align-items: center; gap: var(--space-2);
+}
+button:hover { background: #313B52; border-color: #475569; }
+button:active { background: #3A4560; }
+button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+button:disabled { opacity: 0.5; cursor: progress; }
+button svg { width: 16px; height: 16px; flex: none; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; background: transparent; min-width: 52px; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--raised); color: var(--fg); }
+.seg button[aria-pressed="false"] { color: var(--muted-fg); }
+
+/* ---------- temperature ---------- */
+.legend { display: flex; gap: var(--space-5); flex-wrap: wrap; margin-bottom: var(--space-3); }
+.legend-item { display: flex; flex-direction: column; gap: 2px; }
+.legend-label { display: flex; align-items: center; gap: var(--space-2); font-size: 13px; color: var(--muted-fg); }
+.swatch { width: 22px; height: 0; border-top: 3px solid; }
+.swatch.dashed { border-top-style: dashed; }
+.chart-box { position: relative; height: 280px; }
+.chart-box canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
+.tooltip {
+  position: absolute; pointer-events: none; background: #0B1222; border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 10px; font: 12px/1.5 var(--font-mono); white-space: nowrap;
+  transform: translate(-50%, 0); top: 4px;
+}
+.tooltip[hidden] { display: none; }
+
+/* ---------- FSR gauge ---------- */
+.gauge { display: grid; justify-items: center; }
+.gauge svg { width: 100%; max-width: 260px; height: auto; display: block; }
+.gauge .track { stroke: var(--raised); }
+.gauge .fill { stroke: var(--s-fsr); transition: stroke-dasharray 250ms ease-out; }
+.gauge-readout { margin-top: -54px; text-align: center; }
+.gauge-scale { display: flex; justify-content: space-between; width: 100%; max-width: 260px; margin-top: var(--space-2); }
+
+/* ---------- conductance ---------- */
+.bar { height: 8px; background: var(--raised); border-radius: 4px; overflow: hidden; margin: var(--space-3) 0 var(--space-2); }
+.bar > span { display: block; height: 100%; width: 0; border-radius: 4px; transition: width 250ms ease-out; }
+.spark { height: 64px; margin-top: var(--space-3); }
+.spark canvas { width: 100%; height: 100%; display: block; }
+
+footer { margin-top: var(--space-5); color: var(--muted-fg); font-size: 13px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .chart-box { height: 220px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Sensor Dashboard</h1>
+    <span class="device" id="deviceName">ESP32-C6</span>
+    <span class="pill badge-sim" id="simBadge" hidden>Simulated data</span>
+    <span class="spacer"></span>
+    <span class="pill" id="status" data-state="stale" role="status"><span class="dot" aria-hidden="true"></span><span id="statusText">Connecting…</span></span>
+  </header>
+
+  <main class="grid">
+    <!-- ======================= Temperature ======================= -->
+    <section class="card span-3" aria-labelledby="tempTitle">
+      <div class="card-head">
+        <h2 id="tempTitle">Temperature</h2>
+        <span class="sub">°C</span>
+        <span class="spacer"></span>
+        <div class="seg" role="group" aria-label="Time window">
+          <button type="button" data-window="30" aria-pressed="false">30s</button>
+          <button type="button" data-window="60" aria-pressed="true">1m</button>
+          <button type="button" data-window="180" aria-pressed="false">3m</button>
+        </div>
+        <button type="button" id="pauseBtn" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" id="pauseIcon"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+          <span id="pauseLabel">Pause</span>
+        </button>
+      </div>
+      <div class="legend">
+        <div class="legend-item">
+          <span class="legend-label"><span class="swatch" style="border-color:var(--s-temp-a)"></span>Sensor A</span>
+          <span><span class="value" id="tempA">--</span><span class="unit">°C</span></span>
+        </div>
+        <div class="legend-item">
+          <span class="legend-label"><span class="swatch dashed" style="border-color:var(--s-temp-b)"></span>Sensor B</span>
+          <span><span class="value" id="tempB">--</span><span class="unit">°C</span></span>
+        </div>
+      </div>
+      <div class="chart-box">
+        <canvas id="tempChart" role="img" aria-label="Temperature over time for sensors A and B"></canvas>
+        <div class="tooltip" id="tempTip" hidden></div>
+      </div>
+    </section>
+
+    <!-- ======================= FSR ======================= -->
+    <section class="card" aria-labelledby="fsrTitle">
+      <div class="card-head">
+        <h2 id="fsrTitle">Pressure (FSR)</h2>
+        <span class="sub">relative</span>
+        <span class="spacer"></span>
+        <button type="button" id="tareBtn" title="Set the current reading as 0 %">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+          Tare
+        </button>
+      </div>
+      <div class="gauge">
+        <svg viewBox="0 0 200 110" aria-hidden="true">
+          <path class="track" d="M 15 100 A 85 85 0 0 1 185 100" fill="none" stroke-width="14" stroke-linecap="round"/>
+          <path class="fill" id="fsrArc" d="M 15 100 A 85 85 0 0 1 185 100" fill="none" stroke-width="14" stroke-linecap="round" pathLength="100" stroke-dasharray="0 200" opacity="0"/>
+        </svg>
+        <div class="gauge-readout">
+          <span class="value" id="fsrPct">--</span><span class="unit">%</span>
+          <div class="meta" id="fsrMv">-- mV</div>
+        </div>
+        <div class="gauge-scale meta" aria-hidden="true"><span>0</span><span>100</span></div>
+      </div>
+    </section>
+
+    <!-- ======================= Conductance ×2 ======================= -->
+    <section class="card" aria-labelledby="c1Title">
+      <div class="card-head">
+        <h2 id="c1Title">Conductance 1</h2>
+        <span class="sub">analog in</span>
+      </div>
+      <span class="value" id="c1Mv">--</span><span class="unit">mV</span>
+      <div class="bar" aria-hidden="true"><span id="c1Bar" style="background:var(--s-cond-1)"></span></div>
+      <div class="meta">≈ <span id="c1Us">--</span> µS (est.)</div>
+      <div class="spark"><canvas id="c1Spark" aria-hidden="true"></canvas></div>
+    </section>
+
+    <section class="card" aria-labelledby="c2Title">
+      <div class="card-head">
+        <h2 id="c2Title">Conductance 2</h2>
+        <span class="sub">analog in</span>
+      </div>
+      <span class="value" id="c2Mv">--</span><span class="unit">mV</span>
+      <div class="bar" aria-hidden="true"><span id="c2Bar" style="background:var(--s-cond-2)"></span></div>
+      <div class="meta">≈ <span id="c2Us">--</span> µS (est.)</div>
+      <div class="spark"><canvas id="c2Spark" aria-hidden="true"></canvas></div>
+    </section>
+  </main>
+
+  <footer>Uptime <span id="uptime" class="meta">--</span> · sampling every <span id="period" class="meta">--</span></footer>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const ADC_FULL_MV = 3300;
+
+const state = {
+  periodMs: 500,
+  windowS: 60,
+  maxAgeS: 180,       // client-side history kept (matches the 3m window)
+  paused: false,
+  samples: [],        // raw /api/latest objects, oldest first
+  lastT: -1,
+  lastOkAt: 0,
+  failures: 0,
+  hoverX: null,       // css px within temp chart, or null
+};
+
+// ---------------------------------------------------------------- helpers
+const css = getComputedStyle(document.documentElement);
+const color = (name) => css.getPropertyValue(name).trim();
+const fmt = (v, d) => (v === null || v === undefined || Number.isNaN(v) ? "--" : v.toFixed(d));
+
+function fitCanvas(canvas) {
+  const dpr = window.devicePixelRatio || 1;
+  const r = canvas.getBoundingClientRect();
+  const w = Math.max(1, Math.round(r.width * dpr));
+  const h = Math.max(1, Math.round(r.height * dpr));
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, r.width, r.height);
+  return { ctx, w: r.width, h: r.height };
+}
+
+function niceStep(range, count) {
+  const raw = range / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const n = raw / mag;
+  return (n >= 5 ? 10 : n >= 2 ? 5 : n >= 1 ? 2 : 1) * mag;
+}
+
+// Draws one series as a polyline, breaking the line at null values.
+function strokeSeries(ctx, pts, X, Y, get, stroke, dash) {
+  ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.setLineDash(dash); ctx.lineJoin = "round";
+  ctx.beginPath();
+  let pen = false;
+  for (const p of pts) {
+    const v = get(p);
+    if (v === null || v === undefined) { pen = false; continue; }
+    pen ? ctx.lineTo(X(p.t), Y(v)) : ctx.moveTo(X(p.t), Y(v));
+    pen = true;
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function extent(pts, getters) {
+  let lo = Infinity, hi = -Infinity;
+  for (const p of pts) for (const g of getters) {
+    const v = g(p);
+    if (v !== null && v !== undefined) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  }
+  return [lo, hi];
+}
+
+// ---------------------------------------------------------------- temperature chart
+const TEMP_SERIES = [
+  { get: (p) => p.temp[0], color: "--s-temp-a", dash: [],     label: "A" },
+  { get: (p) => p.temp[1], color: "--s-temp-b", dash: [6, 4], label: "B" },
+];
+
+function visibleSamples() {
+  const s = state.samples;
+  if (!s.length) return [];
+  const t0 = s[s.length - 1].t - state.windowS;
+  return s.filter((p) => p.t >= t0);
+}
+
+function drawTempChart() {
+  const canvas = $("tempChart");
+  const { ctx, w, h } = fitCanvas(canvas);
+  const pad = { l: 44, r: 12, t: 12, b: 26 };
+  const pts = visibleSamples();
+  const getters = TEMP_SERIES.map((s) => s.get);
+  let [lo, hi] = extent(pts, getters);
+
+  ctx.font = "12px " + color("--font-mono");
+  ctx.fillStyle = color("--muted-fg");
+  if (pts.length < 2 || !Number.isFinite(lo)) {
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("Waiting for data…", w / 2, h / 2);
+    $("tempTip").hidden = true;
+    return;
+  }
+  if (hi - lo < 1) { const m = (hi + lo) / 2; lo = m - 0.5; hi = m + 0.5; }
+  const padY = (hi - lo) * 0.12; lo -= padY; hi += padY;
+
+  const tEnd = pts[pts.length - 1].t;
+  const tStart = tEnd - state.windowS;
+  const X = (t) => pad.l + ((t - tStart) / state.windowS) * (w - pad.l - pad.r);
+  const Y = (v) => pad.t + (1 - (v - lo) / (hi - lo)) * (h - pad.t - pad.b);
+
+  // y grid + labels
+  const step = niceStep(hi - lo, 5);
+  const dec = step < 1 ? (step < 0.1 ? 2 : 1) : 0;
+  ctx.strokeStyle = color("--grid"); ctx.lineWidth = 1;
+  ctx.textAlign = "right"; ctx.textBaseline = "middle";
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+    const y = Math.round(Y(v)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+    ctx.fillText(v.toFixed(dec), pad.l - 8, y);
+  }
+  // x labels: seconds ago
+  ctx.textAlign = "center"; ctx.textBaseline = "top";
+  const xTicks = 4;
+  for (let i = 0; i <= xTicks; i++) {
+    const ago = state.windowS * (1 - i / xTicks);
+    ctx.fillText(ago === 0 ? "now" : `-${Math.round(ago)}s`, X(tEnd - ago), h - pad.b + 8);
+  }
+
+  for (const s of TEMP_SERIES) strokeSeries(ctx, pts, X, Y, s.get, color(s.color), s.dash);
+
+  // hover crosshair + tooltip
+  const tip = $("tempTip");
+  if (state.hoverX === null || state.hoverX < pad.l || state.hoverX > w - pad.r) { tip.hidden = true; return; }
+  let best = pts[0];
+  for (const p of pts) if (Math.abs(X(p.t) - state.hoverX) < Math.abs(X(best.t) - state.hoverX)) best = p;
+  const x = X(best.t);
+  ctx.strokeStyle = color("--muted-fg"); ctx.setLineDash([2, 3]);
+  ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, h - pad.b); ctx.stroke(); ctx.setLineDash([]);
+  for (const s of TEMP_SERIES) {
+    const v = s.get(best);
+    if (v === null) continue;
+    ctx.fillStyle = color(s.color);
+    ctx.beginPath(); ctx.arc(x, Y(v), 4, 0, Math.PI * 2); ctx.fill();
+  }
+  tip.innerHTML =
+    `<div>${fmt(tEnd - best.t, 1)} s ago</div>` +
+    TEMP_SERIES.map((s) => `<div style="color:${color(s.color)}">${s.label}: ${fmt(s.get(best), 2)} °C</div>`).join("");
+  tip.hidden = false;
+  tip.style.left = Math.min(Math.max(x, 70), w - 70) + "px";
+}
+
+// ---------------------------------------------------------------- sparklines
+function drawSpark(canvasId, get, colorVar) {
+  const { ctx, w, h } = fitCanvas($(canvasId));
+  const s = state.samples;
+  if (s.length < 2) return;
+  const tEnd = s[s.length - 1].t, span = 60;
+  const pts = s.filter((p) => p.t >= tEnd - span && get(p) != null);
+  if (pts.length < 2) return;
+  let [lo, hi] = extent(pts, [get]);
+  if (hi - lo < 20) { const m = (hi + lo) / 2; lo = m - 10; hi = m + 10; }
+  const X = (t) => ((t - (tEnd - span)) / span) * w;
+  const Y = (v) => 3 + (1 - (v - lo) / (hi - lo)) * (h - 6);
+  // soft fill under the line
+  const c = color(colorVar);
+  ctx.beginPath();
+  pts.forEach((p, i) => (i ? ctx.lineTo(X(p.t), Y(get(p))) : ctx.moveTo(X(p.t), Y(get(p)))));
+  ctx.lineTo(X(pts[pts.length - 1].t), h); ctx.lineTo(X(pts[0].t), h); ctx.closePath();
+  ctx.globalAlpha = 0.15; ctx.fillStyle = c; ctx.fill(); ctx.globalAlpha = 1;
+  strokeSeries(ctx, pts, X, Y, get, c, []);
+}
+
+// ---------------------------------------------------------------- render
+function render() {
+  const s = state.samples;
+  const last = s[s.length - 1];
+  if (!last) return;
+
+  $("tempA").textContent = fmt(last.temp[0], 1);
+  $("tempB").textContent = fmt(last.temp[1], 1);
+
+  const pct = last.fsr.pct;
+  $("fsrPct").textContent = fmt(pct, 0);
+  $("fsrMv").textContent = `${fmt(last.fsr.mv, 0)} mV`;
+  const arcPct = Math.max(0, Math.min(100, pct ?? 0));
+  const arc = $("fsrArc");
+  arc.style.strokeDasharray = `${arcPct} 200`;     // dash grows from the left end
+  arc.style.opacity = arcPct < 0.5 ? 0 : 1;          // round caps would leave a dot at 0 %
+
+  last.cond.forEach((c, i) => {
+    const n = i + 1;
+    $(`c${n}Mv`).textContent = fmt(c.mv, 0);
+    $(`c${n}Us`).textContent = fmt(c.us, 1);
+    $(`c${n}Bar`).style.width = `${Math.max(0, Math.min(100, ((c.mv ?? 0) / ADC_FULL_MV) * 100))}%`;
+  });
+
+  $("uptime").textContent = formatUptime(last.t);
+  if (!state.paused) drawTempChart();
+  drawSpark("c1Spark", (p) => p.cond[0].mv, "--s-cond-1");
+  drawSpark("c2Spark", (p) => p.cond[1].mv, "--s-cond-2");
+}
+
+function formatUptime(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.floor(sec % 60);
+  return h ? `${h}h ${m}m` : m ? `${m}m ${s}s` : `${s}s`;
+}
+
+// ---------------------------------------------------------------- data
+function addSample(p) {
+  if (p.t <= state.lastT) {
+    if (p.t < state.lastT - 5) { state.samples = []; } // device rebooted
+    else return;
+  }
+  state.lastT = p.t;
+  state.samples.push(p);
+  const cutoff = p.t - state.maxAgeS;
+  while (state.samples.length && state.samples[0].t < cutoff) state.samples.shift();
+}
+
+async function getJson(url, opts) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 3000);
+  try {
+    const r = await fetch(url, { ...opts, signal: ctrl.signal });
+    if (!r.ok) throw new Error(r.status);
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+
+async function poll() {
+  if (!document.hidden) {
+    try {
+      addSample(await getJson("/api/latest"));
+      state.lastOkAt = Date.now();
+      state.failures = 0;
+      render();
+    } catch { state.failures++; }
+  }
+  updateStatus();
+  setTimeout(poll, state.periodMs);
+}
+
+function updateStatus() {
+  const age = Date.now() - state.lastOkAt;
+  let st = "live", text = "Live";
+  if (state.failures >= 3) { st = "offline"; text = "Offline, retrying"; }
+  else if (!state.lastOkAt || age > state.periodMs * 4) { st = "stale"; text = state.lastOkAt ? `Stale (${Math.round(age / 1000)}s)` : "Connecting…"; }
+  else if (state.paused) { text = "Live (chart paused)"; }
+  $("status").dataset.state = st;
+  $("statusText").textContent = text;
+}
+
+// ---------------------------------------------------------------- controls
+document.querySelectorAll("[data-window]").forEach((btn) =>
+  btn.addEventListener("click", () => {
+    state.windowS = Number(btn.dataset.window);
+    document.querySelectorAll("[data-window]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+    drawTempChart();
+  })
+);
+
+$("pauseBtn").addEventListener("click", () => {
+  state.paused = !state.paused;
+  $("pauseBtn").setAttribute("aria-pressed", String(state.paused));
+  $("pauseLabel").textContent = state.paused ? "Resume" : "Pause";
+  $("pauseIcon").innerHTML = state.paused
+    ? '<path d="M7 5l12 7-12 7z"/>'
+    : '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
+  updateStatus();
+  if (!state.paused) drawTempChart();
+});
+
+$("tareBtn").addEventListener("click", async () => {
+  const btn = $("tareBtn");
+  btn.disabled = true;
+  try { await getJson("/api/fsr/tare", { method: "POST" }); }
+  catch { alert("Tare failed: device not reachable."); }
+  finally { btn.disabled = false; }
+});
+
+const chart = $("tempChart");
+chart.addEventListener("pointermove", (e) => {
+  state.hoverX = e.clientX - chart.getBoundingClientRect().left;
+  drawTempChart();
+});
+chart.addEventListener("pointerleave", () => { state.hoverX = null; drawTempChart(); });
+
+window.addEventListener("resize", () => render());
+
+// ---------------------------------------------------------------- boot
+(async function boot() {
+  try {
+    const info = await getJson("/api/info");
+    state.periodMs = Math.max(100, info.periodMs || 500);
+    $("deviceName").textContent = info.name;
+    $("simBadge").hidden = !info.simulated;
+    $("period").textContent = `${state.periodMs} ms`;
+  } catch {}
+  try {
+    for (const p of await getJson("/api/history")) addSample(p);
+    render();
+  } catch {}
+  poll();
+})();
+</script>
+</body>
+</html>
