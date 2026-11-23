@@ -45,8 +45,8 @@ Only GPIO0–GPIO6 have an ADC on the C6. GPIO4/5 are strapping pins and are lef
 
 | Signal          | GPIO | Circuit (default)                                         |
 |-----------------|------|-----------------------------------------------------------|
-| Temperature A   | 0    | 3V3 → 10k → **ADC** → 10k NTC → GND                       |
-| Temperature B   | 1    | same                                                      |
+| Temperature A   | 0    | 3V3 → 10k → **ADC** → 10k NTC → GND *(unused: TMP117s replace it)* |
+| Temperature B   | ~~1~~ | *(unused; GPIO1 is now AD9833 FSYNC)*                    |
 | FSR             | 2    | 3V3 → FSR → **ADC** → 10k → GND                           |
 | Conductance 1   | 3    | 3V3 → probe → **ADC** → 10k R_ref → GND                   |
 | Conductance 2   | 6    | same                                                      |
@@ -57,9 +57,14 @@ Only GPIO0–GPIO6 have an ADC on the C6. GPIO4/5 are strapping pins and are lef
 |--------|----------|
 | VCC    | 3V3      |
 | GND    | GND      |
-| SDATA  | GPIO19 (MOSI) |
-| SCLK   | GPIO21 (SCK)  |
-| FSYNC  | GPIO18 (chip select) |
+| SDATA  | GPIO11 (MOSI) |
+| SCLK   | GPIO10 (SCK)  |
+| FSYNC  | GPIO1 (chip select) |
+| AGND   | GND      |
+| OUT    | sine output -> reconstruction filter |
+
+GPIO1 was the old "Temperature B" NTC pin. That path is unused now that the
+TMP117s are in (`cfg::USE_TMP117`), and the build fails if both are enabled.
 
 At boot the AD9833 is held in reset, so there's **no output until `exc on`**.
 

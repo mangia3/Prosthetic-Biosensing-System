@@ -26,12 +26,15 @@ constexpr bool SIMULATE_CONDUCTANCE = true;
 constexpr bool LOG_FSR_TO_SERIAL = false;
 
 // ---------------------------------------------------------------------------
-// AD9833 DDS sine generator (SPI). Wired and verified on the scope.
-//   AD9833 VCC -> 3V3, GND -> GND
+// AD9833 DDS sine generator (SPI).
+// Module header order: VCC  GND  SDATA  SCLK  FSYNC  AGND  OUT
+//                      3V3  GND  GPIO11 GPIO10 GPIO1  GND   -> filter
 // ---------------------------------------------------------------------------
-constexpr int8_t   PIN_AD9833_SCLK  = 21;  // SPI SCK
-constexpr int8_t   PIN_AD9833_SDATA = 19;  // SPI MOSI (the AD9833 has no MISO)
-constexpr int8_t   PIN_AD9833_FSYNC = 18;  // chip select, active low
+constexpr int8_t   PIN_AD9833_SCLK  = 10;  // SPI SCK
+constexpr int8_t   PIN_AD9833_SDATA = 11;  // SPI MOSI (the AD9833 has no MISO)
+// GPIO1 is shared with PIN_TEMP_B, which only the old NTC path uses; it's free
+// while USE_TMP117 = true (checked by a static_assert at the end of this file).
+constexpr int8_t   PIN_AD9833_FSYNC = 1;   // chip select, active low
 constexpr uint32_t AD9833_MCLK_HZ   = 25000000;  // crystal on the module
 constexpr uint32_t AD9833_SPI_HZ    = 1000000;   // well below the 40 MHz max; easy on breadboard wiring
 
@@ -145,5 +148,13 @@ constexpr const char* HOSTNAME    = "sensors";        // -> http://sensors.local
 constexpr const char* AP_SSID     = "ESP32C6-Sensors"; // fallback access point
 // AP password lives in include/secrets.h (git-ignored), not here.
 constexpr uint32_t    WIFI_CONNECT_TIMEOUT_MS = 15000;
+
+// ---------------------------------------------------------------------------
+// Pin-collision check. The NTC thermistors read PIN_TEMP_A/B as analog inputs;
+// that would fight the AD9833 FSYNC output if they shared a pin. Fail the
+// build instead of finding out on the bench.
+// ---------------------------------------------------------------------------
+static_assert(USE_TMP117 || (PIN_TEMP_A != PIN_AD9833_FSYNC && PIN_TEMP_B != PIN_AD9833_FSYNC),
+              "NTC temperature pin collides with AD9833 FSYNC: move one of them");
 
 }  // namespace cfg
