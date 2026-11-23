@@ -51,8 +51,79 @@ Only GPIO0–GPIO6 have an ADC on the C6. GPIO4/5 are strapping pins and are lef
 | Conductance 1   | 3    | 3V3 → probe → **ADC** → 10k R_ref → GND                   |
 | Conductance 2   | 6    | same                                                      |
 
-Change pins and calibration constants in **`include/config.h`**. It's the only
+### AD9833 sine generator (SPI)
+
+| AD9833 | ESP32-C6 |
+|--------|----------|
+| VCC    | 3V3      |
+| GND    | GND      |
+| SDATA  | GPIO19 (MOSI) |
+| SCLK   | GPIO21 (SCK)  |
+| FSYNC  | GPIO18 (chip select) |
+
+At boot the AD9833 is held in reset, so there's **no output until `exc on`**.
+
+### I²C bus: ADS1115 + 2× TMP117
+
+All three Adafruit breakouts share the same bus (they have their own pull-ups).
+Power them from **3V3**, not 5 V.
+
+| Signal | ESP32-C6 |
+|--------|----------|
+| SDA    | GPIO23   |
+| SCL    | GPIO22   |
+
+ADS1115 and TMP117 all default to address 0x48, so two need straps **before** power-up:
+
+| Board              | Address | Strap |
+|--------------------|---------|-------|
+| TMP117, covered    | 0x48    | none (default) |
+| TMP117, reference  | 0x49    | ADD0 jumper -> V+ |
+| ADS1115            | 0x4B    | ADDR pin -> SCL |
+
+ADS1115 inputs: A0 = current envelope, A1 = V-sense (disabled until built),
+A2 = FSR divider, A3 = Vmid. The boot log prints an I²C scan; type `scan` to repeat it.
+Missing boards are reported, not fatal.
+
+Change pins and calibration constants in **`include/config.h`**.
+
+## Serial commands
+
+Open the monitor with echo on so you can see what you type:
+
+```sh
+pio device monitor --echo --eol LF
+```
+
+Only one program can use the port at a time. Close other monitors first
+(VS Code's PlatformIO monitor counts as one).
+
+| Command            | What it does |
+|--------------------|--------------|
+| `help`             | List the commands |
+| `freq <Hz>`        | Set the excitation frequency, 1000–10000 Hz. Anything outside that range is refused, not clamped. If the output is running, it switches without stopping. |
+| `exc on` / `exc off` | Start / stop the AD9833 sine (off = output held at mid-scale) |
+| `status`           | Show excitation on/off, requested and actual frequency, tuning word |
+| `read`             | One ADS1115 measurement: A0–A3 in volts, `I_env = A0 − Vmid`, raw signal, `SATURATED` if clipped |
+| `temp`             | Read both TMP117s (°C) |
+| `scan`             | List I²C devices and which expected ones are missing |
+| `fsrlog on` / `fsrlog off` | Print the FSR reading every sample (off by default so it doesn't bury replies) |
+
+Every command is echoed back as `> command` so logs show what was typed.
+More commands (`read`, `probe`, `cal`, `stream`, ...) arrive with later
+milestones; see `CLAUDE.md` for the full plan. It's the only
 file that knows about this board's wiring.
+
+## PC unit tests
+
+The measurement math (`lib/Measure`: conductance, calibration fit, baseline,
+ΔG, alert flags, CSV record) has no hardware calls, so it's tested on the laptop:
+
+```sh
+pio test -e native
+```
+
+`pio run` still builds only the board firmware.
 
 ## Code layout
 
@@ -60,6 +131,7 @@ file that knows about this board's wiring.
 include/config.h          pins, timing, calibration, network (edit me)
 include/secrets.h         Wi-Fi credentials (git-ignored; copy from secrets.example.h)
 src/main.cpp              creates the objects, wires them together, main loop  <- your code goes here
+src/cli.cpp               serial command line (help, freq, exc, status, fsrlog)
 src/simulation.cpp        fake signals for SIMULATE_SENSORS
 web/index.html            dashboard page (HTML/CSS/JS, embedded into flash at build time)
 tools/mock_server.py      run the dashboard on your laptop with fake data
@@ -69,6 +141,11 @@ lib/Sensors/              hardware-facing code, no web or Wi-Fi dependencies
   TemperatureSensor       TemperatureSensor interface + NtcThermistor implementation
   FsrSensor               mV -> relative % with tare + smoothing
   ConductanceSensor       mV -> estimated µS; override readMillivolts() for excitation
+lib/AD9833/               AD9833 DDS register driver (SPI), boot-safe reset, 1-10 kHz limit
+lib/ADS1115/              ADS1115 register driver (I2C, single-shot, averaging, clip detection)
+lib/Sensors/Tmp117        TMP117 as a TemperatureSensor (feeds the dashboard)
+lib/Measure/              pure math: conductance, CalFit (least squares), Baseline, ΔG, CSV
+test/test_measure/        unit tests for lib/Measure (pio test -e native)
 lib/SensorData/           SensorReadings struct, ReadingHistory ring buffer, toJson()
 lib/WebDashboard/         HTTP server + JSON API (knows nothing about pins)
 lib/WifiSetup/            join Wi-Fi or fall back to AP, mDNS

@@ -5,7 +5,12 @@
 // add your own logic.
 #include <Arduino.h>
 
+#include <AD9833.h>
+#include <ADS1115.h>
 #include <AnalogIn.h>
+#include <SPI.h>
+#include <Tmp117.h>
+#include <Wire.h>
 #include <ConductanceSensor.h>
 #include <FsrSensor.h>
 #include <SensorData.h>
@@ -13,6 +18,7 @@
 #include <WebDashboard.h>
 #include <WifiSetup.h>
 
+#include "cli.h"
 #include "config.h"
 #include "simulation.h"
 
@@ -34,11 +40,24 @@
 // web/index.html, embedded into flash by board_build.embed_txtfiles.
 extern const char INDEX_HTML[] asm("_binary_web_index_html_start");
 
+// ---- Excitation (AD9833 sine source) ---------------------------------------
+ad9833::AD9833 dds(SPI, cfg::PIN_AD9833_SCLK, cfg::PIN_AD9833_SDATA, cfg::PIN_AD9833_FSYNC,
+                   cfg::AD9833_MCLK_HZ, cfg::EXC_MIN_HZ, cfg::EXC_MAX_HZ, cfg::AD9833_SPI_HZ);
+bool logFsr = cfg::LOG_FSR_TO_SERIAL;  // runtime copy, toggled by "fsrlog"
+
+// ---- I²C sensors -------------------------------------------------------------
+ads1115::ADS1115 adc(Wire, cfg::ADDR_ADS1115, cfg::ADC_RATE);
+Tmp117 tmpCov(Wire, cfg::ADDR_TMP117_COV);
+Tmp117 tmpRef(Wire, cfg::ADDR_TMP117_REF);
+
 // ---- Sensors ---------------------------------------------------------------
-// To use a different temperature part, implement TemperatureSensor and swap here.
+// Both temperature implementations exist; cfg::USE_TMP117 picks which one the
+// dashboard reads. Index 0 = covered site, 1 = reference site.
 NtcThermistor tempA(cfg::PIN_TEMP_A, cfg::ntcParams(), cfg::ADC_OVERSAMPLE);
 NtcThermistor tempB(cfg::PIN_TEMP_B, cfg::ntcParams(), cfg::ADC_OVERSAMPLE);
-TemperatureSensor* temps[2] = {&tempA, &tempB};
+TemperatureSensor* temps[2] = {
+    cfg::USE_TMP117 ? static_cast<TemperatureSensor*>(&tmpCov) : &tempA,
+    cfg::USE_TMP117 ? static_cast<TemperatureSensor*>(&tmpRef) : &tempB};
 
 FsrSensor fsr(cfg::PIN_FSR, cfg::fsrParams(), cfg::ADC_OVERSAMPLE);
 
@@ -71,9 +90,37 @@ SensorReadings sampleSensors() {
 }
 
 void setup() {
+  // Safety first: put the AD9833 in RESET before anything else (including the
+  // serial delay below), so no sine reaches the probes until "exc on".
+  dds.begin();
+  dds.setFrequency(cfg::EXC_DEFAULT_HZ);  // stored only; output stays off
+
   Serial.begin(115200);
   delay(200);
   Serial.println("\n[boot] ESP32-C6 sensor dashboard");
+  Serial.printf("[boot] AD9833 in reset (excitation OFF), f = %lu Hz. Type 'help'.\n",
+                (unsigned long)dds.frequency());
+
+  // I²C bus + sensors. A missing device is reported, not fatal: the parts are
+  // added one stage at a time, and the rest of the firmware keeps working.
+  Wire.begin(cfg::PIN_I2C_SDA, cfg::PIN_I2C_SCL, cfg::I2C_HZ);
+  Serial.println("[boot] I2C scan:");
+  cli::scanI2c(Wire, Serial);
+  adc.begin();
+  tmpCov.begin();
+  tmpRef.begin();
+  Serial.printf("[boot] ADS1115 %s, TMP117 covered %s, TMP117 reference %s\n",
+                adc.present() ? "ok" : "MISSING", tmpCov.present() ? "ok" : "MISSING",
+                tmpRef.present() ? "ok" : "MISSING");
+
+  cli::Context cc;
+  cc.dds = &dds;
+  cc.adc = &adc;
+  cc.tmpCov = &tmpCov;
+  cc.tmpRef = &tmpRef;
+  cc.wire = &Wire;
+  cc.logFsr = &logFsr;
+  cli::begin(cc);
 
   analog::begin();
   const char* simulated = simulatedSensorList();
@@ -81,7 +128,7 @@ void setup() {
     analog::setSimulator(simulateMillivolts);  // non-simulated pins still read the ADC
     Serial.printf("[boot] SIMULATED: %s (cfg::SIMULATE_* in config.h)\n", simulated);
   }
-  for (auto* t : temps) t->begin();
+  if (!cfg::USE_TMP117) for (auto* t : temps) t->begin();  // TMP117s were started above
 
   wifisetup::Config wc;
   wc.ssid = WIFI_SSID;
@@ -108,6 +155,7 @@ void setup() {
 
 void loop() {
   dashboard.handleClient();
+  cli::poll(Serial);
 
   static uint32_t lastSample = 0;
   if (millis() - lastSample >= cfg::SAMPLE_PERIOD_MS) {
@@ -115,7 +163,7 @@ void loop() {
     latest = sampleSensors();
     history.push(latest);
 
-    if (cfg::LOG_FSR_TO_SERIAL) {
+    if (logFsr) {
       Serial.printf("raw=%4d  voltage=%4.0f mV  -> %s\n", latest.fsrRaw,
                     latest.fsrMillivolts, latest.fsrLevel);
     }
