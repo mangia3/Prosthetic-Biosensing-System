@@ -27,6 +27,9 @@ struct Context {
 void scanI2c(TwoWire& wire, Print& out);
 
 void begin(const Context& ctx);
+bool autoProbeEnabled();
+uint32_t excitationRevision();
+void setExcitation(bool enabled);
 
 // Run one command line. Never blocks.
 void execute(const char* line, Print& out);

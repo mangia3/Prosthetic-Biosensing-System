@@ -70,7 +70,7 @@ header h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -0.01e
 .badge-sim[hidden] { display: none; }
 
 /* ---------- cards ---------- */
-.grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .card {
   background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
   padding: var(--space-4); min-width: 0;
@@ -132,8 +132,17 @@ button svg { width: 16px; height: 16px; flex: none; }
 /* ---------- conductance ---------- */
 .bar { height: 8px; background: var(--raised); border-radius: 4px; overflow: hidden; margin: var(--space-3) 0 var(--space-2); }
 .bar > span { display: block; height: 100%; width: 0; border-radius: 4px; transition: width 250ms ease-out; }
-.spark { height: 64px; margin-top: var(--space-3); }
+.spark { height: 96px; margin-top: var(--space-3); }
 .spark canvas { width: 100%; height: 100%; display: block; }
+.trial-actions, .trial-thresholds, .trial-values { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+.trial-thresholds label { display: grid; gap: 4px; }
+.trial-thresholds input { width: 9em; padding: 6px; color: var(--fg); background: var(--raised); border: 1px solid var(--border); border-radius: 6px; }
+.trial-values { margin-top: var(--space-3); gap: var(--space-5); }
+.trial-values strong { display: block; color: var(--fg); }
+.trial-trend { height: 120px; }
+#trialLevel[data-level="High"] { color: #FCA5A5; }
+#trialLevel[data-level="Moderate"] { color: var(--warn); }
+#trialLevel[data-level="Low"] { color: #86EFAC; }
 
 footer { margin-top: var(--space-5); color: var(--muted-fg); font-size: 13px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -158,6 +167,19 @@ footer { margin-top: var(--space-5); color: var(--muted-fg); font-size: 13px; }
   </header>
 
   <main class="grid">
+    <section class="card span-3" aria-labelledby="excTitle">
+      <div class="card-head">
+        <h2 id="excTitle">Excitation</h2>
+        <span class="sub" id="excStatus" role="status">Checking device…</span>
+        <span class="spacer"></span>
+        <div class="seg" role="group" aria-label="Excitation">
+          <button type="button" id="excOn" disabled>On</button>
+          <button type="button" id="excOff">Off</button>
+        </div>
+      </div>
+      <div class="meta" id="excError" role="alert"></div>
+    </section>
+
     <!-- ======================= Temperature ======================= -->
     <section class="card span-3" aria-labelledby="tempTitle">
       <div class="card-head">
@@ -218,24 +240,66 @@ footer { margin-top: var(--space-5); color: var(--muted-fg); font-size: 13px; }
     <!-- ======================= Conductance ×2 ======================= -->
     <section class="card" aria-labelledby="c1Title">
       <div class="card-head">
-        <h2 id="c1Title">Conductance 1</h2>
-        <span class="sub">analog in</span>
+        <h2 id="c1Title">Covered probe</h2>
+        <span class="sub">A0 − A3</span>
       </div>
       <span class="value" id="c1Mv">--</span><span class="unit">mV</span>
-      <div class="bar" aria-hidden="true"><span id="c1Bar" style="background:var(--s-cond-1)"></span></div>
-      <div class="meta">≈ <span id="c1Us">--</span> µS (est.)</div>
+      <div class="meta" id="c1Us">Uncalibrated</div>
       <div class="spark"><canvas id="c1Spark" aria-hidden="true"></canvas></div>
     </section>
 
     <section class="card" aria-labelledby="c2Title">
       <div class="card-head">
-        <h2 id="c2Title">Conductance 2</h2>
-        <span class="sub">analog in</span>
+        <h2 id="c2Title">Reference probe</h2>
+        <span class="sub">A0 − A3</span>
       </div>
       <span class="value" id="c2Mv">--</span><span class="unit">mV</span>
-      <div class="bar" aria-hidden="true"><span id="c2Bar" style="background:var(--s-cond-2)"></span></div>
-      <div class="meta">≈ <span id="c2Us">--</span> µS (est.)</div>
+      <div class="meta" id="c2Us">Uncalibrated</div>
       <div class="spark"><canvas id="c2Spark" aria-hidden="true"></canvas></div>
+    </section>
+
+    <section class="card" aria-labelledby="probeDeltaTitle">
+      <div class="card-head">
+        <h2 id="probeDeltaTitle">Probe difference</h2>
+        <span class="sub">Covered − Reference</span>
+      </div>
+      <span class="value" id="probeDeltaMv">--</span><span class="unit">mV</span>
+    </section>
+
+    <section class="card span-3" aria-labelledby="trialTitle">
+      <div class="card-head">
+        <h2 id="trialTitle">Bench trial</h2>
+        <span class="spacer"></span>
+        <div class="trial-actions">
+          <button type="button" id="setBaseline" disabled>Set dry baseline</button>
+          <button type="button" id="exportTrial" disabled>Export CSV</button>
+        </div>
+      </div>
+      <div class="meta" id="baselineStatus" role="status">Collecting paired probe readings…</div>
+      <div class="trial-values meta">
+        <div>Δ Covered<strong id="trialCovered">--</strong></div>
+        <div>Δ Reference<strong id="trialReference">--</strong></div>
+        <div>Δ Covered − Δ Reference<strong id="trialLocalized">--</strong></div>
+        <div>Covered − reference temperature<strong id="trialTemperature">--</strong></div>
+      </div>
+      <div class="trial-values meta" aria-hidden="true">
+        <span style="color:var(--s-cond-1)">Δ Covered</span>
+        <span style="color:var(--s-cond-2)">Δ Covered − Δ Reference</span>
+      </div>
+      <div class="spark trial-trend"><canvas id="trialTrend" role="img" aria-label="Covered change and reference-adjusted change over the last 60 seconds"></canvas></div>
+      <div class="trial-values">
+        <div>
+          <strong id="trialLevel" role="status">Insufficient data</strong>
+          <div class="meta" id="trialReason">Set a dry baseline to start.</div>
+        </div>
+      </div>
+      <form class="trial-thresholds meta" id="trialThresholds">
+        <label>Localized rise (mV)<input name="voltage" type="number" min="0.1" step="any" required></label>
+        <label>Temperature rise A − B (°C)<input name="temperature" type="number" min="0.1" step="any" required></label>
+        <label>Relative pressure (%)<input name="pressure" type="number" min="0.1" max="100" step="any" required></label>
+        <button type="submit">Apply bench thresholds</button>
+      </form>
+      <div class="meta">Experimental thresholds · 5 s persistence</div>
     </section>
   </main>
 
@@ -245,7 +309,6 @@ footer { margin-top: var(--space-5); color: var(--muted-fg); font-size: 13px; }
 <script>
 "use strict";
 const $ = (id) => document.getElementById(id);
-const ADC_FULL_MV = 3300;
 
 const state = {
   periodMs: 500,
@@ -257,6 +320,13 @@ const state = {
   lastOkAt: 0,
   failures: 0,
   hoverX: null,       // css px within temp chart, or null
+};
+
+const trial = {
+  baseline: null,
+  thresholds: null,
+  exceededSince: {},
+  records: [],
 };
 
 // ---------------------------------------------------------------- helpers
@@ -385,28 +455,142 @@ function drawTempChart() {
   tip.style.left = Math.min(Math.max(x, 70), w - 70) + "px";
 }
 
-// ---------------------------------------------------------------- sparklines
-function drawSpark(canvasId, get, colorVar) {
+// ---------------------------------------------------------------- probe charts
+const PROBE_SERIES = [
+  { canvas: "c1Spark", get: (p) => p.cond[0].mv, color: "--s-cond-1" },
+  { canvas: "c2Spark", get: (p) => p.cond[1].mv, color: "--s-cond-2" },
+];
+
+function drawProbeCharts(tEnd) {
+  const span = 60;
+  const pts = state.samples.filter((p) => p.t >= tEnd - span);
+  const scale = voltageScale(pts, PROBE_SERIES);
+  for (const s of PROBE_SERIES) {
+    drawVoltageChart(s.canvas, [s], pts, tEnd, span, scale);
+  }
+}
+
+function voltageScale(pts, series) {
+  const [min, max] = extent(pts, series.map((s) => s.get));
+  const low = Math.min(0, min);
+  const high = Math.max(0, max, low + 100);
+  const step = niceStep(high - low, 4);
+  return { lo: Math.floor(low / step) * step, hi: Math.ceil(high / step) * step, step };
+}
+
+function drawVoltageChart(canvasId, series, pts, tEnd, span, { lo, hi, step }) {
   const { ctx, w, h } = fitCanvas($(canvasId));
-  const s = state.samples;
-  if (s.length < 2) return;
-  const tEnd = s[s.length - 1].t, span = 60;
-  const pts = s.filter((p) => p.t >= tEnd - span && get(p) != null);
-  if (pts.length < 2) return;
-  let [lo, hi] = extent(pts, [get]);
-  if (hi - lo < 20) { const m = (hi + lo) / 2; lo = m - 10; hi = m + 10; }
-  const X = (t) => ((t - (tEnd - span)) / span) * w;
-  const Y = (v) => 3 + (1 - (v - lo) / (hi - lo)) * (h - 6);
-  // soft fill under the line
-  const c = color(colorVar);
-  ctx.beginPath();
-  pts.forEach((p, i) => (i ? ctx.lineTo(X(p.t), Y(get(p))) : ctx.moveTo(X(p.t), Y(get(p)))));
-  ctx.lineTo(X(pts[pts.length - 1].t), h); ctx.lineTo(X(pts[0].t), h); ctx.closePath();
-  ctx.globalAlpha = 0.15; ctx.fillStyle = c; ctx.fill(); ctx.globalAlpha = 1;
-  strokeSeries(ctx, pts, X, Y, get, c, []);
+  const left = 64, top = 9, bottom = h - 9;
+  const X = (t) => left + ((t - (tEnd - span)) / span) * (w - left);
+  const Y = (v) => top + (1 - (v - lo) / (hi - lo)) * (bottom - top);
+
+  ctx.font = "11px " + color("--font-mono");
+  ctx.fillStyle = color("--muted-fg");
+  ctx.strokeStyle = color("--grid");
+  ctx.lineWidth = 1;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (let v = lo; v <= hi; v += step) {
+    const y = Y(v);
+    ctx.fillText(`${v} mV`, left - 8, y);
+    ctx.beginPath();
+    ctx.moveTo(left, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+  for (const s of series) strokeSeries(ctx, pts, X, Y, s.get, color(s.color), []);
 }
 
 // ---------------------------------------------------------------- render
+function probePair(p) {
+  return p.cond.every((c) => Number.isFinite(c.mv));
+}
+
+function trialValues(p, baseline) {
+  const temperature = p.temp.every(Number.isFinite) ? p.temp[0] - p.temp[1] : null;
+  if (!baseline || !probePair(p)) return { temperature };
+  const covered = p.cond[0].mv - baseline.covered;
+  const reference = p.cond[1].mv - baseline.reference;
+  return { covered, reference, localized: covered - reference, temperature };
+}
+
+function classifyTrial(p, values, previousTime) {
+  const limits = trial.thresholds;
+  if (!limits || !Number.isFinite(values.localized) || !Number.isFinite(values.temperature) ||
+      !Number.isFinite(p.fsr.pct)) {
+    trial.exceededSince = {};
+    const reason = !trial.baseline ? "Set a dry baseline to start."
+      : !limits ? "Apply your bench thresholds."
+      : "A probe, temperature, or pressure reading is missing.";
+    return { level: "Insufficient data", reason };
+  }
+  if (p.t - previousTime > 2.5) trial.exceededSince = {};
+  const checks = [
+    ["Localized rise", values.localized >= limits.voltage],
+    ["Temperature rise A − B", values.temperature >= limits.temperature],
+    ["Pressure", p.fsr.pct >= limits.pressure],
+  ];
+  const active = checks.filter(([label, exceeded]) => {
+    if (!exceeded) {
+      delete trial.exceededSince[label];
+      return false;
+    }
+    trial.exceededSince[label] ??= p.t;
+    return p.t - trial.exceededSince[label] >= 5;
+  }).map(([label]) => label);
+  const level = active.includes("Localized rise") && active.length > 1 ? "High"
+    : active.length ? "Moderate" : "Low";
+  return { level, reason: active.length ? active.join(" · ") + " above threshold"
+    : "No threshold exceeded for 5 seconds." };
+}
+
+function eligibleBaseline() {
+  const points = [];
+  for (let i = state.samples.length - 1; i >= 0; --i) {
+    const p = state.samples[i];
+    const next = points[points.length - 1];
+    if (state.lastT - p.t > 5 || !probePair(p) || (next && next.t - p.t > 2.5)) break;
+    points.push(p);
+  }
+  return points.length >= 5 && points[0].t - points[points.length - 1].t >= 2 ? points : [];
+}
+
+function renderTrial(last) {
+  const fresh = Date.now() - state.lastOkAt <= Math.max(2500, 4 * state.periodMs);
+  const values = fresh ? trialValues(last, trial.baseline) : {};
+  $("setBaseline").disabled = !fresh || !eligibleBaseline().length;
+  $("exportTrial").disabled = !trial.records.length;
+  const baseline = trial.baseline;
+  $("baselineStatus").textContent = baseline
+    ? `Dry baseline · Covered ${fmt(baseline.covered, 0)} mV · Reference ${fmt(baseline.reference, 0)} mV`
+    : "Place both heads on dry samples, then capture the baseline.";
+  for (const [id, value, unit, decimals] of [
+    ["trialCovered", values.covered, "mV", 0],
+    ["trialReference", values.reference, "mV", 0],
+    ["trialLocalized", values.localized, "mV", 0],
+    ["trialTemperature", values.temperature, "°C", 1],
+  ]) {
+    $(id).textContent = Number.isFinite(value) ? `${fmt(value, decimals)} ${unit}` : "--";
+  }
+  const status = !fresh ? { level: "Insufficient data", reason: "Waiting for live readings." }
+    : last.trial?.baseline === baseline && last.trial?.thresholds === trial.thresholds
+      ? last.trial.status : null;
+  $("trialLevel").textContent = $("trialLevel").dataset.level = status?.level ?? "Insufficient data";
+  $("trialReason").textContent = status?.reason ?? "Waiting for the next reading.";
+  const pts = state.samples.filter((p) => p.t >= last.t - 60 && p.trial?.baseline === baseline);
+  const series = [
+    { get: (p) => p.trial.values.covered, color: "--s-cond-1" },
+    { get: (p) => p.trial.values.localized, color: "--s-cond-2" },
+  ];
+  drawVoltageChart("trialTrend", series, pts, last.t, 60, voltageScale(pts, series));
+}
+
+function formatProbeDifference(coveredMv, referenceMv) {
+  if (!Number.isFinite(coveredMv) || !Number.isFinite(referenceMv)) return "--";
+  const difference = Math.round(coveredMv - referenceMv);
+  return difference > 0 ? `+${difference}` : String(difference);
+}
+
 function render() {
   const s = state.samples;
   const last = s[s.length - 1];
@@ -429,14 +613,14 @@ function render() {
   last.cond.forEach((c, i) => {
     const n = i + 1;
     $(`c${n}Mv`).textContent = fmt(c.mv, 0);
-    $(`c${n}Us`).textContent = fmt(c.us, 1);
-    $(`c${n}Bar`).style.width = `${Math.max(0, Math.min(100, ((c.mv ?? 0) / ADC_FULL_MV) * 100))}%`;
+    $(`c${n}Us`).textContent = c.us == null ? "Uncalibrated" : `${fmt(c.us, 1)} µS`;
   });
+  $("probeDeltaMv").textContent = formatProbeDifference(last.cond[0].mv, last.cond[1].mv);
 
   $("uptime").textContent = formatUptime(last.t);
   if (!state.paused) drawTempChart();
-  drawSpark("c1Spark", (p) => p.cond[0].mv, "--s-cond-1");
-  drawSpark("c2Spark", (p) => p.cond[1].mv, "--s-cond-2");
+  drawProbeCharts(last.t);
+  renderTrial(last);
 }
 
 function formatUptime(sec) {
@@ -446,10 +630,20 @@ function formatUptime(sec) {
 
 // ---------------------------------------------------------------- data
 function addSample(p) {
+  let previousTime = state.lastT;
   if (p.t <= state.lastT) {
-    if (p.t < state.lastT - 5) { state.samples = []; } // device rebooted
+    if (p.t < state.lastT - 5) {
+      state.samples = [];
+      trial.baseline = null;
+      trial.exceededSince = {};
+      previousTime = -1;
+    }
     else return;
   }
+  const values = trialValues(p, trial.baseline);
+  p.trial = { values, baseline: trial.baseline, thresholds: trial.thresholds,
+              status: classifyTrial(p, values, previousTime) };
+  trial.records.push(p);
   state.lastT = p.t;
   state.samples.push(p);
   const cutoff = p.t - state.maxAgeS;
@@ -461,7 +655,10 @@ async function getJson(url, opts) {
   const timer = setTimeout(() => ctrl.abort(), 3000);
   try {
     const r = await fetch(url, { ...opts, signal: ctrl.signal });
-    if (!r.ok) throw new Error(r.status);
+    if (!r.ok) {
+      const body = await r.json().catch(() => ({}));
+      throw new Error(body.error || `HTTP ${r.status}`);
+    }
     return await r.json();
   } finally { clearTimeout(timer); }
 }
@@ -474,6 +671,7 @@ async function poll() {
       state.failures = 0;
       render();
     } catch { state.failures++; }
+    await refreshExcitation();
   }
   updateStatus();
   setTimeout(poll, state.periodMs);
@@ -487,9 +685,102 @@ function updateStatus() {
   else if (state.paused) { text = "Live (chart paused)"; }
   $("status").dataset.state = st;
   $("statusText").textContent = text;
+  if (st !== "live" && state.samples.length) renderTrial(state.samples[state.samples.length - 1]);
 }
 
 // ---------------------------------------------------------------- controls
+function median(values) {
+  values.sort((a, b) => a - b);
+  return (values[Math.floor((values.length - 1) / 2)] + values[Math.floor(values.length / 2)]) / 2;
+}
+
+$("setBaseline").addEventListener("click", () => {
+  const points = eligibleBaseline();
+  if (!points.length) return;
+  trial.baseline = {
+    covered: median(points.map((p) => p.cond[0].mv)),
+    reference: median(points.map((p) => p.cond[1].mv)),
+  };
+  trial.exceededSince = {};
+  render();
+});
+
+$("trialThresholds").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const fields = event.currentTarget.elements;
+  trial.thresholds = {
+    voltage: fields.voltage.valueAsNumber,
+    temperature: fields.temperature.valueAsNumber,
+    pressure: fields.pressure.valueAsNumber,
+  };
+  trial.exceededSince = {};
+  render();
+});
+
+$("exportTrial").addEventListener("click", () => {
+  const rows = [[
+    "uptime_s", "covered_mv", "reference_mv", "covered_temp_c", "reference_temp_c",
+    "pressure_pct", "fsr_mv", "fsr_raw", "covered_baseline_mv", "reference_baseline_mv",
+    "delta_covered_mv", "delta_reference_mv", "localized_delta_mv", "delta_temp_c",
+    "localized_threshold_mv", "temperature_difference_threshold_c", "pressure_threshold_pct", "conditions",
+  ]];
+  for (const p of trial.records) {
+    const { values, baseline, thresholds, status } = p.trial;
+    rows.push([
+      p.t, p.cond[0].mv, p.cond[1].mv, ...p.temp, p.fsr.pct, p.fsr.mv, p.fsr.raw,
+      baseline?.covered, baseline?.reference, values.covered, values.reference,
+      values.localized, values.temperature, thresholds?.voltage, thresholds?.temperature,
+      thresholds?.pressure, status.level,
+    ]);
+  }
+  const csv = rows.map((row) => row.join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "sensor-bench-trial.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+let excitationPending = false;
+let excitationRequest = 0;
+
+function showExcitation(data) {
+  $("excStatus").textContent = data
+    ? `${data.enabled ? "On" : "Off"} · ${data.hz} Hz${data.autoProbe ? "" : " · manual probe selection"}`
+    : "State unavailable";
+  $("excOn").disabled = excitationPending || !data || data.enabled;
+  $("excOff").disabled = excitationPending || Boolean(data && !data.enabled);
+}
+
+async function refreshExcitation() {
+  if (excitationPending) return;
+  const request = ++excitationRequest;
+  const data = await getJson("/api/excitation").catch(() => null);
+  if (request === excitationRequest) showExcitation(data);
+}
+
+async function setExcitation(mode) {
+  if (excitationPending) return;
+  excitationPending = true;
+  ++excitationRequest;
+  $("excOn").disabled = true;
+  $("excOff").disabled = true;
+  $("excError").textContent = "";
+  let data = null;
+  try {
+    data = await getJson("/api/excitation", { method: "PUT", body: mode });
+  } catch (error) {
+    $("excError").textContent = `Could not confirm excitation ${mode}. ${error.message}`;
+  } finally {
+    excitationPending = false;
+    showExcitation(data);
+  }
+}
+
+$("excOn").addEventListener("click", () => setExcitation("on"));
+$("excOff").addEventListener("click", () => setExcitation("off"));
+
 document.querySelectorAll("[data-window]").forEach((btn) =>
   btn.addEventListener("click", () => {
     state.windowS = Number(btn.dataset.window);

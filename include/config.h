@@ -4,7 +4,6 @@
 #pragma once
 #include <Arduino.h>
 #include <FsrSensor.h>
-#include <ConductanceSensor.h>
 #include <TemperatureSensor.h>
 #include <ADS1115.h>
 
@@ -18,7 +17,6 @@ namespace cfg {
 // only affects the old NTC path, so it's off to keep the dashboard honest.
 constexpr bool SIMULATE_TEMPERATURE = false;
 constexpr bool SIMULATE_FSR         = false;  // real FSR on GPIO2
-constexpr bool SIMULATE_CONDUCTANCE = true;
 
 // Print the FSR to the serial monitor every sample ("raw=... voltage=... -> ...").
 // Off by default now that serial is also the command line (it would bury the
@@ -42,7 +40,7 @@ constexpr uint32_t AD9833_SPI_HZ    = 1000000;   // well below the 40 MHz max; e
 // anything outside this range (it does not clamp).
 constexpr uint32_t EXC_MIN_HZ     = 1000;
 constexpr uint32_t EXC_MAX_HZ     = 10000;
-constexpr uint32_t EXC_DEFAULT_HZ = 5000;  // used until "freq" is given; output stays OFF at boot
+constexpr uint32_t EXC_DEFAULT_HZ = 2000;  // bench test frequency; output stays OFF at boot
 
 // ---------------------------------------------------------------------------
 // I²C bus: ADS1115 + 2x TMP117, all on the same two wires (Adafruit breakouts
@@ -78,6 +76,7 @@ constexpr ads1115::Range ADC_RANGE_VMID    = ads1115::Range::FS_2V048;
 
 constexpr ads1115::Rate ADC_RATE    = ads1115::Rate::SPS_128;  // ~7.8 ms per sample
 constexpr uint8_t       ADC_SAMPLES = 8;                       // averaged per reading
+constexpr uint32_t      MUX_SETTLE_MS = 750;                   // shared envelope RC is 100 ms
 
 // false until the V-sense (A1) path exists: G is then computed from the
 // current channel alone, assuming a constant excitation amplitude.
@@ -94,8 +93,7 @@ constexpr float ANALOG_SUPPLY_V = 3.3f;
 constexpr uint8_t PIN_TEMP_A        = 0;  // ADC1_CH0
 constexpr uint8_t PIN_TEMP_B        = 1;  // ADC1_CH1
 constexpr uint8_t PIN_FSR           = 2;  // ADC1_CH2
-constexpr uint8_t PIN_CONDUCTANCE_1 = 3;  // ADC1_CH3
-constexpr uint8_t PIN_CONDUCTANCE_2 = 6;  // ADC1_CH6
+constexpr uint8_t PIN_MUX_S0        = 20; // CD74HC4052 S0: LOW covered, HIGH reference
 
 // ---------------------------------------------------------------------------
 // Timing
@@ -129,15 +127,6 @@ inline FsrParams fsrParams() {
   p.lightFromRaw  = 50;
   p.mediumFromRaw = 1000;
   p.hardFromRaw   = 2500;
-  return p;
-}
-
-// Probe to 3V3, reference resistor to GND, ADC reads the midpoint.
-inline ConductanceParams conductanceParams() {
-  ConductanceParams p;
-  p.referenceOhm = 10000.0f;
-  p.supplyMv     = 3300.0f;
-  p.cellConstant = 1.0f;    // set when you know your probe geometry (cm^-1)
   return p;
 }
 

@@ -15,7 +15,6 @@ const char* simulatedSensorList() {
   };
   if (cfg::SIMULATE_TEMPERATURE) add("temperature");
   if (cfg::SIMULATE_FSR) add("pressure");
-  if (cfg::SIMULATE_CONDUCTANCE) add("conductance");
   return list;
 }
 
@@ -39,14 +38,6 @@ float simulateMillivolts(uint8_t pin) {
       const float press = phase < 3.0f ? sinf(phase / 3.0f * PI) : 0.0f;
       return 60.0f + 2400.0f * press + noise(15);
     }
-
-    // Slowly drifting conductance, like a probe settling in solution.
-    case cfg::PIN_CONDUCTANCE_1:
-      if (!cfg::SIMULATE_CONDUCTANCE) return NAN;
-      return 900.0f + 250.0f * sinf(t / 30.0f) + noise(12);
-    case cfg::PIN_CONDUCTANCE_2:
-      if (!cfg::SIMULATE_CONDUCTANCE) return NAN;
-      return 1800.0f + 150.0f * sinf(t / 17.0f + 2.0f) + noise(12);
 
     default:
       return NAN;

@@ -11,7 +11,6 @@
 #include <SPI.h>
 #include <Tmp117.h>
 #include <Wire.h>
-#include <ConductanceSensor.h>
 #include <FsrSensor.h>
 #include <SensorData.h>
 #include <TemperatureSensor.h>
@@ -61,14 +60,60 @@ TemperatureSensor* temps[2] = {
 
 FsrSensor fsr(cfg::PIN_FSR, cfg::fsrParams(), cfg::ADC_OVERSAMPLE);
 
-ConductanceSensor cond1(cfg::PIN_CONDUCTANCE_1, cfg::conductanceParams(), cfg::ADC_OVERSAMPLE);
-ConductanceSensor cond2(cfg::PIN_CONDUCTANCE_2, cfg::conductanceParams(), cfg::ADC_OVERSAMPLE);
-ConductanceSensor* conds[2] = {&cond1, &cond2};
-
 // ---- Data + web ------------------------------------------------------------
 SensorReadings latest;
 ReadingHistory history(cfg::HISTORY_SAMPLES);
 WebDashboard dashboard(80);
+
+static void sendExcitationState() {
+  char json[96];
+  snprintf(json, sizeof json, "{\"enabled\":%s,\"hz\":%lu,\"autoProbe\":%s}",
+           dds.running() ? "true" : "false", (unsigned long)dds.frequency(),
+           cli::autoProbeEnabled() ? "true" : "false");
+  dashboard.server().sendHeader("Cache-Control", "no-store");
+  dashboard.server().send(200, "application/json", json);
+}
+
+static void sampleEnvelope() {
+  static bool settling = false;
+  static uint8_t channel = 0;
+  static uint32_t selectedAt = 0;
+  static uint32_t revision = 0;
+  const uint32_t currentRevision = cli::excitationRevision();
+  const bool enabled = dds.running() && adc.present() && cli::autoProbeEnabled();
+
+  if (!enabled || revision != currentRevision) {
+    latest.conductanceMillivolts[0] = NAN;
+    latest.conductanceMillivolts[1] = NAN;
+    settling = false;
+    channel = 0;
+    revision = currentRevision;
+  }
+  if (!enabled) return;
+
+  if (!settling) {
+    digitalWrite(cfg::PIN_MUX_S0, channel == 0 ? LOW : HIGH);
+    selectedAt = millis();
+    settling = true;
+    return;
+  }
+  if (millis() - selectedAt < cfg::MUX_SETTLE_MS) return;
+
+  const auto envelope = adc.read(cfg::ADC_CH_CURRENT, cfg::ADC_RANGE_CURRENT, cfg::ADC_SAMPLES);
+  const auto vmid = adc.read(cfg::ADC_CH_VMID, cfg::ADC_RANGE_VMID, cfg::ADC_SAMPLES);
+  if (!envelope.ok || !vmid.ok) {
+    dds.stop();
+    latest.conductanceMillivolts[0] = NAN;
+    latest.conductanceMillivolts[1] = NAN;
+    Serial.println("[web] ADS1115 read failed on I2C -> excitation stopped");
+    return;
+  }
+
+  latest.conductanceMillivolts[channel] = envelope.saturated || vmid.saturated
+      ? NAN : 1000.0f * (envelope.volts - vmid.volts);
+  channel = 1 - channel;
+  settling = false;
+}
 
 SensorReadings sampleSensors() {
   SensorReadings r;
@@ -82,9 +127,7 @@ SensorReadings sampleSensors() {
   r.fsrLevel = toString(f.level);
 
   for (int i = 0; i < 2; ++i) {
-    const ConductanceReading c = conds[i]->read();
-    r.conductanceMillivolts[i] = c.millivolts;
-    r.conductanceMicrosiemens[i] = c.microsiemens;
+    r.conductanceMillivolts[i] = latest.conductanceMillivolts[i];
   }
   return r;
 }
@@ -146,6 +189,21 @@ void setup() {
                   fsr.params().zeroMv);
     return ok;
   });
+  dashboard.server().on("/api/excitation", HTTP_GET, sendExcitationState);
+  dashboard.server().on("/api/excitation", HTTP_PUT, [] {
+    auto& server = dashboard.server();
+    const String mode = server.arg("plain");
+    if (mode != "on" && mode != "off") {
+      server.send(400, "application/json", "{\"error\":\"Expected on or off.\"}");
+      return;
+    }
+    if (mode == "on" && !adc.present()) {
+      server.send(409, "application/json", "{\"error\":\"ADS1115 missing. Check I2C and restart.\"}");
+      return;
+    }
+    cli::setExcitation(mode == "on");
+    sendExcitationState();
+  });
   dashboard.begin(INDEX_HTML, [] () -> const SensorReadings& { return latest; }, &history);
   Serial.printf("[web] dashboard at http://%s/\n", ws.ip.toString().c_str());
 
@@ -156,6 +214,7 @@ void setup() {
 void loop() {
   dashboard.handleClient();
   cli::poll(Serial);
+  sampleEnvelope();
 
   static uint32_t lastSample = 0;
   if (millis() - lastSample >= cfg::SAMPLE_PERIOD_MS) {

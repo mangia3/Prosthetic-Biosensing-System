@@ -8,8 +8,23 @@
 namespace cli {
 
 static Context s_ctx;
+static bool autoProbe = true;
+static uint32_t excitationChanges = 0;
 
-void begin(const Context& ctx) { s_ctx = ctx; }
+bool autoProbeEnabled() { return autoProbe; }
+uint32_t excitationRevision() { return excitationChanges; }
+
+void setExcitation(bool enabled) {
+  if (enabled) s_ctx.dds->start();
+  else s_ctx.dds->stop();
+  ++excitationChanges;
+}
+
+void begin(const Context& ctx) {
+  s_ctx = ctx;
+  pinMode(cfg::PIN_MUX_S0, OUTPUT);
+  digitalWrite(cfg::PIN_MUX_S0, LOW);
+}
 
 // ---- Helpers ---------------------------------------------------------------
 
@@ -40,6 +55,7 @@ static void cmdHelp(Print& out) {
       "  freq <Hz>          set excitation frequency (1000-10000)\n"
       "  exc on | exc off   start / stop the AD9833 sine output\n"
       "  status             show excitation state\n"
+      "  probe cov | ref | auto  select a mux path or resume dashboard switching\n"
       "  read               one ADC measurement: A0-A3 volts, I_env, raw signal\n"
       "  temp               read both TMP117s\n"
       "  scan               list devices on the I2C bus\n"
@@ -159,15 +175,15 @@ static void cmdFreq(const char* arg, Print& out) {
                (unsigned long)hz, (unsigned long)d.minHz(), (unsigned long)d.maxHz());
     return;
   }
+  ++excitationChanges;
   printExcitation(out);
 }
 
 static void cmdExc(const char* arg, Print& out) {
-  ad9833::AD9833& d = *s_ctx.dds;
   if (arg && strcasecmp(arg, "on") == 0) {
-    d.start();
+    setExcitation(true);
   } else if (arg && strcasecmp(arg, "off") == 0) {
-    d.stop();
+    setExcitation(false);
   } else {
     out.println("usage: exc on | exc off");
     return;
@@ -184,6 +200,25 @@ static void cmdFsrLog(const char* arg, Print& out) {
 
 // ---- Dispatch --------------------------------------------------------------
 
+static void cmdProbe(const char* arg, Print& out) {
+  if (arg && strcasecmp(arg, "cov") == 0) {
+    autoProbe = false;
+    digitalWrite(cfg::PIN_MUX_S0, LOW);
+    out.println("probe covered (S0 LOW)");
+  } else if (arg && strcasecmp(arg, "ref") == 0) {
+    autoProbe = false;
+    digitalWrite(cfg::PIN_MUX_S0, HIGH);
+    out.println("probe reference (S0 HIGH)");
+  } else if (arg && strcasecmp(arg, "auto") == 0) {
+    autoProbe = true;
+    out.println("probe auto (dashboard switching when excitation is on)");
+  } else {
+    out.println("usage: probe cov | probe ref | probe auto");
+    return;
+  }
+  ++excitationChanges;
+}
+
 void execute(const char* line, Print& out) {
   // Work on a copy: strtok_r writes '\0's into the buffer.
   char buf[96];
@@ -199,6 +234,7 @@ void execute(const char* line, Print& out) {
   else if (strcasecmp(cmd, "freq") == 0)   cmdFreq(arg, out);
   else if (strcasecmp(cmd, "exc") == 0)    cmdExc(arg, out);
   else if (strcasecmp(cmd, "status") == 0) printExcitation(out);
+  else if (strcasecmp(cmd, "probe") == 0) cmdProbe(arg, out);
   else if (strcasecmp(cmd, "read") == 0)   cmdRead(out);
   else if (strcasecmp(cmd, "temp") == 0)   cmdTemp(out);
   else if (strcasecmp(cmd, "scan") == 0)   scanI2c(*s_ctx.wire, out);

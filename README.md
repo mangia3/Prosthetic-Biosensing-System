@@ -2,16 +2,20 @@
 
 Starter firmware for an ESP32-C6 that reads:
 
-- **2 temperature sensors** (NTC thermistors by default), shown as a live line chart
+- **2 TMP117 temperature sensors**, shown as a live line chart
 - **1 FSR**, shown as relative pressure (0–100 %) with a tare button
-- **2 conductance sensors** (raw analog mV + estimated µS), shown as values, bars and sparklines
+- **2 probe paths**, shown as measured ADS1115 envelope voltage minus Vmid in mV
 
 It serves all of this as a web dashboard straight from the board. The page has no
 external dependencies, so it works even when the board is its own Wi-Fi access point.
 
-**It runs with nothing wired up.** `cfg::SIMULATE_SENSORS = true` feeds fake
-signals through the real conversion code. Set it to `false` in `include/config.h`
-once your sensors are connected.
+For a bench test, leave skin electrodes disconnected and install resistor loads.
+Connect CD74HC4052 S0 to GPIO20. Use **Excitation → On** on the dashboard,
+or `exc on` over serial. The startup frequency is 2 kHz and excitation starts off.
+In automatic
+mode the firmware alternates covered and reference paths, waits for the envelope
+to settle, and reads A0 minus A3. The probe tiles are blank while excitation is off.
+Conductance in µS requires calibration.
 
 ## Quick start
 
@@ -109,6 +113,8 @@ Only one program can use the port at a time. Close other monitors first
 | `freq <Hz>`        | Set the excitation frequency, 1000–10000 Hz. Anything outside that range is refused, not clamped. If the output is running, it switches without stopping. |
 | `exc on` / `exc off` | Start / stop the AD9833 sine (off = output held at mid-scale) |
 | `status`           | Show excitation on/off, requested and actual frequency, tuning word |
+| `probe cov` / `probe ref` | Select a fixed path for serial bench measurements and pause dashboard probe readings |
+| `probe auto`       | Resume automatic dashboard switching when excitation is on (the boot default) |
 | `read`             | One ADS1115 measurement: A0–A3 in volts, `I_env = A0 − Vmid`, raw signal, `SATURATED` if clipped |
 | `temp`             | Read both TMP117s (°C) |
 | `scan`             | List I²C devices and which expected ones are missing |
@@ -191,5 +197,7 @@ from a GPIO, waits, reads, and turns it off again (or alternates polarity).
 | GET    | `/api/latest`   | `{"t":12.5,"temp":[24.1,25.3],"fsr":{"pct":40.2,"mv":1300},"cond":[{"mv":900,"us":37.5},{...}]}` |
 | GET    | `/api/history`  | array of the above, oldest first (last 3 min by default)    |
 | POST   | `/api/fsr/tare` | `{"ok":true}`: current FSR reading becomes 0 %              |
+| GET    | `/api/excitation` | Current excitation state, frequency, and mux mode |
+| PUT    | `/api/excitation` | Plain-text body `on` or `off`; returns the current state |
 
 Unreadable sensors report `null`. `t` is seconds since boot.
