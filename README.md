@@ -1,5 +1,19 @@
 # ESP32-C6 Prosthetic Microclimate Monitor
 
+## Project motivation
+
+Heat, moisture, and repeated contact loading can build up inside a prosthetic socket. This prototype makes those changes visible during wear and recovery.
+
+## Dashboard and monitoring capabilities
+
+- **Live views over USB or Wi-Fi** with a white dashboard, autoscaling charts, separate excitation controls, and a warning banner that stays visible while scrolling. Simulated data is clearly labeled.
+- **Personalized warnings** compare moisture-sensitive electrode response, temperature, and relative contact loading against a fitted baseline.
+- **Live forecasts** fit the latest 20 seconds of paired measurements after a one-minute warm-up. The projection continues above threshold and through marked recovery while readings remain valid.
+- **Exposure and loading trends** track time above threshold, concurrent wet-loading exposure, local loading cycles, and which cycles occurred during elevated moisture.
+- **Recovery and export** show how far heat and moisture have returned toward baseline, including observed half-return time, and save session measurements and events as CSV.
+
+## Hardware overview
+
 The ESP32-C6 serves a white, offline-capable dashboard for:
 
 - **2 TMP117 temperature sensors**, shown as a live line chart
@@ -295,3 +309,20 @@ from a GPIO, waits, reads, and turns it off again (or alternates polarity).
 | PUT    | `/api/excitation` | Plain-text body `on` or `off`; returns the current state |
 
 Unreadable sensors report `null`. `t` is seconds since boot.
+
+## Sources
+
+- **R1.** Peery, J. T., Ledoux, W. R., & Klute, G. K. (2005). Residual-limb skin temperature in transtibial sockets. *Journal of Rehabilitation Research and Development, 42*(2), 147–154. [PubMed](https://pubmed.ncbi.nlm.nih.gov/15944879/) · [DOI](https://doi.org/10.1682/jrrd.2004.01.0013)
+- **R2.** Klute, G. K., Huff, E., & Ledoux, W. R. (2014). Does activity affect residual limb skin temperatures? *Clinical Orthopaedics and Related Research, 472*, 3062–3067. [PubMed](https://pubmed.ncbi.nlm.nih.gov/24964887/) · [PubMed Central](https://pmc.ncbi.nlm.nih.gov/articles/PMC4160497/)
+- **R3.** Hester, J., & Shepherd, M. (2026). Temperature and moisture management and mitigation techniques in prosthetic sockets and liners: A rapid review. *Prosthetics and Orthotics International*, advance online publication. [DOI](https://doi.org/10.1097/PXR.0000000000000535)
+- **R4.** The role of human thermoregulation in thermal discomfort in lower-limb prosthetics: A scoping review. (2025). [PubMed Central](https://pmc.ncbi.nlm.nih.gov/articles/PMC12404349/)
+- **R5.** Kottner, J., Black, J., Call, E., Gefen, A., & Santamaria, N. (2018). Microclimate: A critical review in the context of pressure ulcer prevention. *Clinical Biomechanics, 59*, 62–70. [PubMed](https://pubmed.ncbi.nlm.nih.gov/30199821/) · [DOI](https://doi.org/10.1016/j.clinbiomech.2018.09.010)
+- **R6.** Friction blisters of the feet: A critical assessment of current prevention strategies. (2024). *Journal of Athletic Training, 59*(1), 8–21. [DOI](https://doi.org/10.4085/1062-6050-0341.22) · companion causation review: [PubMed](https://pubmed.ncbi.nlm.nih.gov/36701751/)
+- **R7.** Influence of epidermal hydration on the friction of human skin against textiles. (2008 online publication). [PubMed](https://pubmed.ncbi.nlm.nih.gov/18331977/) · [PubMed Central](https://pmc.ncbi.nlm.nih.gov/articles/PMC2607440/)
+- **R8.** Hamed, S. H., et al. (2012). Construction, in vitro and in vivo evaluation of an in-house conductance meter for measurement of skin hydration. *Medical Engineering & Physics, 34*(10), 1471–1476. [PubMed](https://pubmed.ncbi.nlm.nih.gov/22430060/)
+- **R9.** The use of residual lower limb–prosthetic socket interface pressure measurements to inform clinical decisions: A systematic review. (2026). *Journal of Biomechanics*. [DOI](https://doi.org/10.1016/j.jbiomech.2026.113187) · [PubMed](https://pubmed.ncbi.nlm.nih.gov/41740440/)
+- **R10.** Using perforated liners to combat the detrimental effects of excessive sweating in lower limb prosthesis users. [PubMed](https://pubmed.ncbi.nlm.nih.gov/37614406/) · [PubMed Central](https://pmc.ncbi.nlm.nih.gov/articles/PMC10443502/)
+- **R11.** Using a sweating residuum/socket interface simulator for the evaluation of sweat management liners in lower limb prosthetics. [PubMed](https://pubmed.ncbi.nlm.nih.gov/37614936/)
+- **R12.** Interlink Electronics. *FSR integration guide and evaluation parts catalog*. [Source](https://device.report/m/602ddc908f59fe203daf44008cedcc513c01d67cf7d397e030fa33a48e6852ed)
+- **R13.** Hyndman, R. J., & Athanasopoulos, G. *Forecasting: Principles and Practice*, 3rd ed. OTexts, chapter 5 (forecast evaluation and uncertainty). [Source](https://otexts.robjhyndman.com/fpp3/toolbox.html)
+- **R14.** Objective measurement methods for the evaluation of socket comfort in patients with transfemoral amputation: A systematic review. (2025). [PubMed](https://pubmed.ncbi.nlm.nih.gov/40521094/)
