@@ -3,839 +3,1023 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sensor Dashboard</title>
+<title>Prosthetic Microclimate Monitor</title>
 <link rel="icon" href="data:,">
-<!--
-  Served from the ESP32-C6's flash. No external CSS/JS/fonts, so it works when
-  the board is its own access point with no internet.
-
-  Data flow: GET /api/info once, GET /api/history once (backfill),
-  then GET /api/latest every sample period. See render() to add a sensor.
--->
 <style>
-:root {
-  color-scheme: dark;
-  --bg: #0F172A;
-  --card: #1B2336;
-  --raised: #272F42;
-  --border: #334155;
-  --grid: #2A3448;
-  --fg: #F8FAFC;
-  --muted-fg: #94A3B8;
-  --accent: #22C55E;
-  --warn: #F59E0B;
-  --danger: #EF4444;
-  --ring: #F8FAFC;
-  /* series: also distinguished by line style / label, never color alone */
-  --s-temp-a: #FB923C;
-  --s-temp-b: #38BDF8;
-  --s-fsr: #22C55E;
-  --s-cond-1: #A78BFA;
-  --s-cond-2: #2DD4BF;
-
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Fira Sans", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "Fira Code", Menlo, Consolas, monospace;
-  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px;
-  --radius: 10px;
-}
-* { box-sizing: border-box; }
-html, body { margin: 0; }
-body {
-  background: var(--bg);
-  color: var(--fg);
-  font: 16px/1.5 var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-}
-.wrap { max-width: 1200px; margin: 0 auto; padding: var(--space-4); }
-
-/* ---------- header ---------- */
-header {
-  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3);
-  margin-bottom: var(--space-4);
-}
-header h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
-.device { color: var(--muted-fg); font-size: 14px; }
-.spacer { flex: 1; }
-.pill {
-  display: inline-flex; align-items: center; gap: var(--space-2);
-  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border);
-  font-size: 13px; font-weight: 500; white-space: nowrap; background: var(--card);
-}
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted-fg); }
-.pill[data-state="live"] .dot { background: var(--accent); }
-.pill[data-state="stale"] .dot { background: var(--warn); }
-.pill[data-state="offline"] .dot { background: var(--danger); }
-.pill[data-state="offline"] { color: #FCA5A5; }
-.badge-sim { border-color: var(--warn); color: var(--warn); }
-.badge-sim[hidden] { display: none; }
-
-/* ---------- cards ---------- */
-.grid { display: grid; gap: var(--space-4); grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.card {
-  background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
-  padding: var(--space-4); min-width: 0;
-}
-.span-3 { grid-column: 1 / -1; }
-.card-head { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-bottom: var(--space-3); }
-.card-head h2 { font-size: 15px; font-weight: 600; margin: 0; }
-.card-head .sub { color: var(--muted-fg); font-size: 13px; }
-
-.value { font: 600 32px/1.1 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-.unit { font-size: 15px; font-weight: 500; color: var(--muted-fg); margin-left: 2px; }
-.meta { font: 13px/1.4 var(--font-mono); color: var(--muted-fg); font-variant-numeric: tabular-nums; }
-
-/* ---------- buttons ---------- */
-button {
-  font: 500 14px var(--font-sans); color: var(--fg); background: var(--raised);
-  border: 1px solid var(--border); border-radius: 8px; padding: 0 14px; min-height: 44px; min-width: 44px;
-  cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease;
-  display: inline-flex; align-items: center; gap: var(--space-2);
-}
-button:hover { background: #313B52; border-color: #475569; }
-button:active { background: #3A4560; }
-button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-button:disabled { opacity: 0.5; cursor: progress; }
-button svg { width: 16px; height: 16px; flex: none; }
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.seg button { border: 0; border-radius: 0; background: transparent; min-width: 52px; }
-.seg button + button { border-left: 1px solid var(--border); }
-.seg button[aria-pressed="true"] { background: var(--raised); color: var(--fg); }
-.seg button[aria-pressed="false"] { color: var(--muted-fg); }
-
-/* ---------- temperature ---------- */
-.legend { display: flex; gap: var(--space-5); flex-wrap: wrap; margin-bottom: var(--space-3); }
-.legend-item { display: flex; flex-direction: column; gap: 2px; }
-.legend-label { display: flex; align-items: center; gap: var(--space-2); font-size: 13px; color: var(--muted-fg); }
-.swatch { width: 22px; height: 0; border-top: 3px solid; }
-.swatch.dashed { border-top-style: dashed; }
-.chart-box { position: relative; height: 280px; }
-.chart-box canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; }
-.tooltip {
-  position: absolute; pointer-events: none; background: #0B1222; border: 1px solid var(--border);
-  border-radius: 8px; padding: 6px 10px; font: 12px/1.5 var(--font-mono); white-space: nowrap;
-  transform: translate(-50%, 0); top: 4px;
-}
-.tooltip[hidden] { display: none; }
-
-/* ---------- FSR gauge ---------- */
-.gauge { display: grid; justify-items: center; }
-.gauge svg { width: 100%; max-width: 260px; height: auto; display: block; }
-.gauge .track { stroke: var(--raised); }
-.gauge .fill { stroke: var(--s-fsr); transition: stroke-dasharray 250ms ease-out; }
-.gauge-readout { margin-top: -54px; text-align: center; }
-.level { font-size: 14px; font-weight: 600; color: var(--muted-fg); }
-.level[data-level="light"] { color: #86EFAC; }
-.level[data-level="medium"] { color: var(--warn); }
-.level[data-level="hard"] { color: #FCA5A5; }
-.gauge-scale { display: flex; justify-content: space-between; width: 100%; max-width: 260px; margin-top: var(--space-2); }
-
-/* ---------- conductance ---------- */
-.bar { height: 8px; background: var(--raised); border-radius: 4px; overflow: hidden; margin: var(--space-3) 0 var(--space-2); }
-.bar > span { display: block; height: 100%; width: 0; border-radius: 4px; transition: width 250ms ease-out; }
-.spark { height: 96px; margin-top: var(--space-3); }
-.spark canvas { width: 100%; height: 100%; display: block; }
-.trial-actions, .trial-thresholds, .trial-values { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
-.trial-thresholds label { display: grid; gap: 4px; }
-.trial-thresholds input { width: 9em; padding: 6px; color: var(--fg); background: var(--raised); border: 1px solid var(--border); border-radius: 6px; }
-.trial-values { margin-top: var(--space-3); gap: var(--space-5); }
-.trial-values strong { display: block; color: var(--fg); }
-.trial-trend { height: 120px; }
-#trialLevel[data-level="High"] { color: #FCA5A5; }
-#trialLevel[data-level="Moderate"] { color: var(--warn); }
-#trialLevel[data-level="Low"] { color: #86EFAC; }
-
-footer { margin-top: var(--space-5); color: var(--muted-fg); font-size: 13px; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-
-@media (max-width: 900px) {
-  .grid { grid-template-columns: minmax(0, 1fr); }
-  .chart-box { height: 220px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
-}
+:root { color-scheme:light; --ink:#172c39; --muted:#49606e; --line:#d8e4e8; --surface:#f3f8f9;
+  --teal:#087b79; --violet:#6a48a5; --blue:#235a9b; --heat:#ad522d; --alert:#9a5310; }
+* {box-sizing:border-box}
+body {margin:0;background:white;color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+header {background:#f1f8f8;border-bottom:1px solid var(--line)}
+.wrap {max-width:1200px;margin:auto;padding:24px clamp(14px,4vw,36px)}
+h1,h2,h3,p {margin:0}
+h1 {font-size:clamp(25px,4vw,38px);letter-spacing:-.045em;line-height:1.15}
+h2 {font-size:19px;letter-spacing:-.02em}
+h3 {font-size:15px}
+.top,.actions,.section-head,.legend {display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.top,.section-head {justify-content:space-between}
+.actions {margin:18px 0 8px}
+small,.muted,.legend {color:var(--muted)}
+.tag {padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:white;font-weight:650}
+.monitor-bar {position:sticky;top:0;z-index:2;background:#eef6fb;border-bottom:1px solid var(--line)}
+#sim {background:#fff2cd;color:#734300;text-align:center;padding:7px;font-weight:700}
+button {min-height:42px;background:white;color:var(--ink);font:inherit;font-weight:650;padding:0 12px;border:1px solid #a8c0ca;border-radius:8px;cursor:pointer}
+button:hover,button[aria-pressed="true"] {background:#e9f5f5}
+button:focus-visible,summary:focus-visible {outline:3px solid var(--blue);outline-offset:3px}
+button:disabled {cursor:default;opacity:.5}
+#setBaseline {background:#0a6264;color:white;border-color:#0a6264}
+main {display:grid;gap:16px}
+section,details {border:1px solid var(--line);border-radius:12px;padding:clamp(12px,2vw,20px);min-width:0}
+.condition {padding-block:8px;border-left:5px solid var(--blue);overflow-wrap:anywhere}
+.condition p:empty {display:none}
+.condition[data-level="1"] {background:#fff8e7;border-left-color:#a86009}
+.condition[data-level="2"] {background:#fff1eb;border-left-color:#a53820}
+.pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.legend {margin:4px 0;font-size:13px}
+.plot {width:100%;height:220px;display:block}
+.numbers {display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:12px 0}
+.number {background:var(--surface);border-radius:8px;padding:10px;overflow-wrap:anywhere}
+.number strong {display:block;font-size:18px;font-variant-numeric:tabular-nums}
+progress {width:100%;height:14px;accent-color:var(--teal)}
+summary {cursor:pointer;font-weight:650}
+#actionStatus {min-height:1.5em;color:#894b0c}
+@media(max-width:720px) {.pair {grid-template-columns:1fr}.plot {height:195px}}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <h1>Sensor Dashboard</h1>
-    <span class="device" id="deviceName">ESP32-C6</span>
-    <span class="pill badge-sim" id="simBadge" hidden>Simulated data</span>
-    <span class="spacer"></span>
-    <span class="pill" id="status" data-state="stale" role="status"><span class="dot" aria-hidden="true"></span><span id="statusText">Connecting…</span></span>
-  </header>
-
-  <main class="grid">
-    <section class="card span-3" aria-labelledby="excTitle">
-      <div class="card-head">
-        <h2 id="excTitle">Excitation</h2>
-        <span class="sub" id="excStatus" role="status">Checking device…</span>
-        <span class="spacer"></span>
-        <div class="seg" role="group" aria-label="Excitation">
-          <button type="button" id="excOn" disabled>On</button>
-          <button type="button" id="excOff">Off</button>
-        </div>
-      </div>
-      <div class="meta" id="excError" role="alert"></div>
-    </section>
-
-    <!-- ======================= Temperature ======================= -->
-    <section class="card span-3" aria-labelledby="tempTitle">
-      <div class="card-head">
-        <h2 id="tempTitle">Temperature</h2>
-        <span class="sub">°C</span>
-        <span class="spacer"></span>
-        <div class="seg" role="group" aria-label="Time window">
-          <button type="button" data-window="30" aria-pressed="false">30s</button>
-          <button type="button" data-window="60" aria-pressed="true">1m</button>
-          <button type="button" data-window="180" aria-pressed="false">3m</button>
-        </div>
-        <button type="button" id="pauseBtn" aria-pressed="false">
-          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" id="pauseIcon"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
-          <span id="pauseLabel">Pause</span>
-        </button>
-      </div>
-      <div class="legend">
-        <div class="legend-item">
-          <span class="legend-label"><span class="swatch" style="border-color:var(--s-temp-a)"></span>Sensor A</span>
-          <span><span class="value" id="tempA">--</span><span class="unit">°C</span></span>
-        </div>
-        <div class="legend-item">
-          <span class="legend-label"><span class="swatch dashed" style="border-color:var(--s-temp-b)"></span>Sensor B</span>
-          <span><span class="value" id="tempB">--</span><span class="unit">°C</span></span>
-        </div>
-      </div>
-      <div class="chart-box">
-        <canvas id="tempChart" role="img" aria-label="Temperature over time for sensors A and B"></canvas>
-        <div class="tooltip" id="tempTip" hidden></div>
-      </div>
-    </section>
-
-    <!-- ======================= FSR ======================= -->
-    <section class="card" aria-labelledby="fsrTitle">
-      <div class="card-head">
-        <h2 id="fsrTitle">Pressure (FSR)</h2>
-        <span class="sub">relative</span>
-        <span class="spacer"></span>
-        <button type="button" id="tareBtn" title="Set the current reading as 0 %">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
-          Tare
-        </button>
-      </div>
-      <div class="gauge">
-        <svg viewBox="0 0 200 110" aria-hidden="true">
-          <path class="track" d="M 15 100 A 85 85 0 0 1 185 100" fill="none" stroke-width="14" stroke-linecap="round"/>
-          <path class="fill" id="fsrArc" d="M 15 100 A 85 85 0 0 1 185 100" fill="none" stroke-width="14" stroke-linecap="round" pathLength="100" stroke-dasharray="0 200" opacity="0"/>
-        </svg>
-        <div class="gauge-readout">
-          <span class="value" id="fsrPct">--</span><span class="unit">%</span>
-          <div class="level" id="fsrLevel" data-level="none">--</div>
-          <div class="meta" id="fsrMv">-- mV</div>
-        </div>
-        <div class="gauge-scale meta" aria-hidden="true"><span>0</span><span>100</span></div>
-      </div>
-    </section>
-
-    <!-- ======================= Conductance ×2 ======================= -->
-    <section class="card" aria-labelledby="c1Title">
-      <div class="card-head">
-        <h2 id="c1Title">Covered probe</h2>
-        <span class="sub">A0 − A3</span>
-      </div>
-      <span class="value" id="c1Mv">--</span><span class="unit">mV</span>
-      <div class="meta" id="c1Us">Uncalibrated</div>
-      <div class="spark"><canvas id="c1Spark" aria-hidden="true"></canvas></div>
-    </section>
-
-    <section class="card" aria-labelledby="c2Title">
-      <div class="card-head">
-        <h2 id="c2Title">Reference probe</h2>
-        <span class="sub">A0 − A3</span>
-      </div>
-      <span class="value" id="c2Mv">--</span><span class="unit">mV</span>
-      <div class="meta" id="c2Us">Uncalibrated</div>
-      <div class="spark"><canvas id="c2Spark" aria-hidden="true"></canvas></div>
-    </section>
-
-    <section class="card" aria-labelledby="probeDeltaTitle">
-      <div class="card-head">
-        <h2 id="probeDeltaTitle">Probe difference</h2>
-        <span class="sub">Covered − Reference</span>
-      </div>
-      <span class="value" id="probeDeltaMv">--</span><span class="unit">mV</span>
-    </section>
-
-    <section class="card span-3" aria-labelledby="trialTitle">
-      <div class="card-head">
-        <h2 id="trialTitle">Bench trial</h2>
-        <span class="spacer"></span>
-        <div class="trial-actions">
-          <button type="button" id="setBaseline" disabled>Set dry baseline</button>
-          <button type="button" id="exportTrial" disabled>Export CSV</button>
-        </div>
-      </div>
-      <div class="meta" id="baselineStatus" role="status">Collecting paired probe readings…</div>
-      <div class="trial-values meta">
-        <div>Δ Covered<strong id="trialCovered">--</strong></div>
-        <div>Δ Reference<strong id="trialReference">--</strong></div>
-        <div>Δ Covered − Δ Reference<strong id="trialLocalized">--</strong></div>
-        <div>Covered − reference temperature<strong id="trialTemperature">--</strong></div>
-      </div>
-      <div class="trial-values meta" aria-hidden="true">
-        <span style="color:var(--s-cond-1)">Δ Covered</span>
-        <span style="color:var(--s-cond-2)">Δ Covered − Δ Reference</span>
-      </div>
-      <div class="spark trial-trend"><canvas id="trialTrend" role="img" aria-label="Covered change and reference-adjusted change over the last 60 seconds"></canvas></div>
-      <div class="trial-values">
-        <div>
-          <strong id="trialLevel" role="status">Insufficient data</strong>
-          <div class="meta" id="trialReason">Set a dry baseline to start.</div>
-        </div>
-      </div>
-      <form class="trial-thresholds meta" id="trialThresholds">
-        <label>Localized rise (mV)<input name="voltage" type="number" min="0.1" step="any" required></label>
-        <label>Temperature rise A − B (°C)<input name="temperature" type="number" min="0.1" step="any" required></label>
-        <label>Relative pressure (%)<input name="pressure" type="number" min="0.1" max="100" step="any" required></label>
-        <button type="submit">Apply bench thresholds</button>
-      </form>
-      <div class="meta">Experimental thresholds · 5 s persistence</div>
-    </section>
-  </main>
-
-  <footer>Uptime <span id="uptime" class="meta">--</span> · sampling every <span id="period" class="meta">--</span></footer>
+<div class="monitor-bar">
+  <div id="sim" hidden></div>
+  <div class="condition wrap" id="condition" aria-label="Current warning">
+    <div class="section-head"><h2 id="severity" aria-live="polite">Data unavailable</h2><span class="tag" id="connection" role="status">Connecting</span></div>
+    <p id="reason"></p><p id="advisory"></p><p id="outlook"></p>
+  </div>
 </div>
+<header><div class="wrap">
+  <h1>Prosthetic microclimate monitor</h1>
+  <div class="actions">
+    <button id="setBaseline" disabled>Set baseline</button><button id="startRest" disabled>Mark recovery</button>
+    <button id="endRest" disabled>End recovery</button><button id="export">Export CSV</button>
+  </div>
+  <p class="muted" id="baseline"></p>
+  <p class="muted">Capture a stable fitted reference with both probes in place and excitation on. Use stable dry test material for bench trials.</p>
+  <p id="actionStatus" role="status"></p>
+</div></header>
+<main class="wrap">
+  <section aria-labelledby="excHeading">
+    <div class="section-head"><h2 id="excHeading">Excitation controls</h2><span id="excState" class="tag">Excitation —</span></div>
+    <div class="actions">
+      <button id="excOn" disabled>Enable excitation</button><button id="excOff" disabled>Disable excitation</button>
+    </div>
+  </section>
+  <section>
+    <h2>Microclimate trends</h2>
+    <p class="muted">Forecasts start after one minute of valid observations. The dashed line fits the latest 20 seconds of paired readings and continues through recovery.</p>
+    <div class="pair" style="margin-top:12px">
+      <div><h3>Localized moisture response (mV)</h3><p id="moistureStatus" class="legend"></p>
+        <canvas id="moisture" class="plot" role="img" aria-label="Localized moisture measurements and conditional forecast"></canvas></div>
+      <div><h3>Baseline-relative heat (°C)</h3><p id="heatStatus" class="legend"></p>
+        <canvas id="heat" class="plot" role="img" aria-label="Reference-adjusted heat measurements and conditional forecast"></canvas></div>
+    </div>
+    <div class="pair" style="margin-top:8px">
+      <div><h3>Moisture-sensitive electrode change (mV)</h3><p id="electrodesStatus" class="legend"></p>
+        <canvas id="electrodes" class="plot" role="img" aria-label="Covered solid and reference dashed electrode responses"></canvas></div>
+      <div><h3>Relative contact loading (percentage points)</h3><p id="loadingStatus" class="legend"></p>
+        <canvas id="loading" class="plot" role="img" aria-label="Changes in normalized loading and signed thresholds"></canvas></div>
+    </div>
+  </section>
+  <section>
+    <h2>Local loading cycles</h2>
+    <p class="muted">FSR signal (%) · shaded bands mark elevated moisture · dots mark completed cycle peaks</p>
+    <canvas id="fast" class="plot" role="img" aria-label="Fast loading trace with moisture bands and cycle peaks"></canvas>
+    <div class="numbers" id="cycleStats"></div>
+    <label for="wetCycles" id="wetCycleText">Wet-cycle proportion</label>
+    <progress id="wetCycles" max="1" value="0"></progress>
+    <p id="sampling" class="muted"></p>
+  </section>
+  <section>
+    <h2>Cumulative exposure</h2>
+    <p id="exposureSummary" class="muted"></p>
+    <canvas id="exposure" class="plot" role="img" aria-label="Cumulative Wet-Loading Exposure Index with concurrent exposure and measurement gaps"></canvas>
+    <div class="numbers" id="durations"></div>
+    <p class="muted">Index·s weights seconds of concurrent threshold exceedance by normalized moisture and loading magnitude. No clinical cutoff.</p>
+  </section>
+  <section>
+    <h2>Recovery and retention</h2>
+    <p class="muted">Operator-marked rest tracks sensor return toward baseline.</p>
+    <p id="recoveryStatus" class="muted">Mark recovery after a measurable rise to track return toward baseline.</p>
+    <canvas id="recovery" class="plot" role="img" aria-label="Moisture and heat as percentages of starting excess during annotated rest"></canvas>
+    <div class="numbers" id="recoveryStats"></div>
+  </section>
+  <section>
+    <div class="section-head"><h2>Raw measurements</h2><div class="legend" aria-label="Raw chart window">
+      <button data-window="30">30 s</button><button data-window="60" aria-pressed="true">1 min</button>
+      <button data-window="180">3 min</button><button id="pause" aria-pressed="false">Pause raw plots</button>
+    </div></div>
+    <div class="numbers" id="rawStats"></div>
+    <div class="pair">
+      <div><h3>Absolute temperature (°C)</h3><p class="legend" id="temperatureReadout">Covered solid · reference dashed</p>
+        <canvas id="temperature" class="plot" role="img" aria-label="Covered and reference absolute temperatures"></canvas></div>
+      <div><h3>Electrode envelope (mV)</h3><p class="legend" id="probeReadout">Covered solid · reference dashed</p>
+        <canvas id="rawProbes" class="plot" role="img" aria-label="Covered and reference electrode voltages"></canvas></div>
+    </div>
+    <p class="muted">FSR values represent normalized voltage. Tare with the sensor unloaded.</p>
+    <button id="tare" disabled>Tare FSR</button>
+  </section>
+  <details><summary>Experimental thresholds and evidence</summary><p id="thresholds"></p>
+    <p class="muted">Sources R1 and R2 inform the heat setting. The remaining settings are engineering candidates. See SOURCES.md in the project for the rationale and calibration limitations.</p>
+  </details>
+  <footer class="muted" id="retention">Keep this page open while monitoring and export before closing or refreshing. Gaps interrupt analysis.</footer>
+</main>
+
+<script id="analytics">
+"use strict";
+
+// SOURCES.md §§2–6. R1/R2 inform the heat candidate, R8 the electrode response,
+// R5–R7 concurrent exposure, R6/R12 local force cycles, and R13 trend evaluation.
+const C = Object.freeze({
+  version: "2.5", wet: 20, lower: -20, heat: 2, load: 20, unload: -20,
+  persist: 5, releaseRatio: 0.8, release: 5, baselineWindow: 15, pairs: 5,
+  noiseRatio: 1/3, forecastWindow: 20, minSpan: 60, fitMinSpan: 10, minPoints: 7,
+  minR2: 0.6, horizon: 120, aboveHorizon: 30, previewHorizon: 10, forceHz: 50, cycleSeparation: 0.35,
+  cycleTrigger: 10, cycleRelease: 5, halfHold: 5,
+  probeAge: 3, probeSkew: 2, snapshotGap: 1.6, forceGap: 0.08,
+  electrodeResolution: 1, temperatureResolution: 0.02
+});
+const finite = Number.isFinite;
+const median = xs => {
+  const a = xs.slice().sort((x,y) => x-y), i = Math.floor(a.length / 2);
+  return a.length % 2 ? a[i] : (a[i-1] + a[i]) / 2;
+};
+const sigma = xs => {
+  const center = median(xs);
+  return 1.4826 * median(xs.map(x => Math.abs(x - center)));
+};
+const fresh = (now, t, age) => finite(t) && t > 0 && now >= t && now - t <= age;
+
+function unstable(values, limit) {
+  const center = median(values);
+  const spread = median(values.map(v=>Math.abs(v-center)));
+  // MAD can be zero for alternating quantized plateaus. Also check central spread.
+  const sorted = values.slice().sort((x,y)=>x-y);
+  const tail = Math.floor((sorted.length-1)*0.1);
+  return 1.4826*spread > limit || sorted.at(-1-tail)-sorted[tail] > 3*limit;
+}
+
+const snapshotIdentity = p => [p.boot,p.connection,p.excRev,p.tareRev,p.hz,p.enabled,p.autoProbe].join("/");
+
+// Display bounds leave small fluctuations visible without magnifying them.
+function chartBounds(values, minSpan, minimum) {
+  let lo=values.length?Math.min(...values):0, hi=values.length?Math.max(...values):1;
+  const center=(lo+hi)/2;
+  if (hi-lo<minSpan) {
+    lo=center-minSpan/2;
+    hi=center+minSpan/2;
+  }
+  const padding=(hi-lo)*0.12;
+  lo=Math.max(minimum,lo-padding);
+  hi=Math.max(hi+padding,lo+minSpan);
+  return [lo,hi];
+}
+
+function quality(p) {
+  if (!p.enabled || !p.autoProbe) return "Excitation and automatic probe switching are required";
+  if (p.cond.some(q => q.sat) || p.fsr.sat) return "Sensor saturation";
+  if (!p.cond.every(q => finite(q.mv) && fresh(p.t, q.t, C.probeAge))) return "Probe data missing or stale";
+  if (Math.abs(p.cond[0].t - p.cond[1].t) > C.probeSkew) return "Probe readings too far apart";
+  if (!p.temp.every((v,i) => finite(v) && fresh(p.t,p.tempT[i],1)) ||
+      !finite(p.fsr.pct) || !fresh(p.t,p.fsr.t,1)) return "Temperature or loading data missing or stale";
+  return "";
+}
+
+function warning(previous, x, limit, t) {
+  const w = {...previous};
+  if (!w.active) {
+    w.since = x >= limit ? w.since ?? t : null;
+    w.active = w.since != null && t - w.since >= C.persist;
+  } else {
+    w.below = x < limit * C.releaseRatio ? w.below ?? t : null;
+    if (w.below != null && t - w.below >= C.release) return {};
+  }
+  return w;
+}
+
+function exposure(total, previous, now) {
+  const dt = now.t - previous.t;
+  if (dt <= 0 || dt > C.snapshotGap) return total;
+  // SOURCES.md §4 [R5–R7]. Left-endpoint hold between valid 2 Hz snapshots.
+  const wet = previous.M >= C.wet, load = previous.L >= C.load, heat = previous.H >= C.heat;
+  total.valid += dt;
+  if (wet) total.wet += dt;
+  if (load) total.load += dt;
+  if (heat) total.heat += dt;
+  if (wet && heat) total.wetHeat += dt;
+  if (wet && load) {
+    total.wetLoad += dt;
+    total.D += dt * previous.M / C.wet * previous.L / C.load;
+  }
+  return total;
+}
+
+// SOURCES.md §6 [R13]. Center the fit on the latest device time.
+function fitTrend(points,key,now) {
+  const x = points.map(p => (p.t-now)/60), y = points.map(p => p[key]);
+  const mean = values => values.reduce((sum,v)=>sum+v,0)/values.length;
+  const mx = mean(x), my = mean(y);
+  const spread = x.reduce((sum,v)=>sum+(v-mx)**2,0);
+  const slope = spread ? x.reduce((sum,v,i)=>sum+(v-mx)*(y[i]-my),0)/spread : 0;
+  const fitted = my-slope*mx;
+  const variance = y.reduce((sum,v)=>sum+(v-my)**2,0);
+  const r2 = variance ? 1-y.reduce((sum,v,i)=>sum+(v-fitted-slope*x[i])**2,0)/variance : 0;
+  return {slope,fitted,r2};
+}
+
+function forecast(points, key, limit, noise, resolution, now, current) {
+  const aboveThreshold = current >= limit;
+  const a = points.filter(p => p.t >= now - C.forecastWindow && p.t <= now);
+  const span = a.length ? a.at(-1).t - a[0].t : 0;
+  if (a.length < C.minPoints || span < C.fitMinSpan) return {status: "Collecting trend", span, points:a.length, aboveThreshold};
+  const {slope,fitted,r2} = fitTrend(a,key,now);
+  const y = a.map(p=>p[key]);
+  const tolerance = Math.max(3*noise,0.1*limit);
+  const fit = {slope, fitted, r2, at:now, aboveThreshold};
+  const change = (aboveThreshold ? Math.abs(slope) : slope) * span / 60;
+  if (!(change > Math.max(3*noise,resolution))) {
+    return {...fit,status:aboveThreshold?"Trend too small to project":"Flat or falling"};
+  }
+  if (r2 < C.minR2 || Math.abs(fitted-current) > tolerance ||
+      Math.sign(slope)*(y.at(-1)-y.at(-4)) < -resolution ||
+      y.slice(-4).some((v,i,last) => i && Math.abs(v-last[i-1]) > tolerance)) {
+    return {...fit,status:"Uncertain trend"};
+  }
+  if (aboveThreshold) return {...fit,status:"Trend projection",projectionSeconds:C.aboveHorizon};
+  const eta = (limit-fitted)/slope*60;
+  if (eta <= 0) return {...fit,status:"Uncertain crossing"};
+  if (eta > C.horizon) return {...fit,status:"Beyond 2-minute horizon"};
+  return {...fit,eta,status:"Conditional crossing"};
+}
+
+// Anchor the short preview at the measurement while fitting its slope to all recent pairs.
+function quickProjection(current, points, key, resolution, limit) {
+  const recent = points.filter(p=>p.t>=current.t-C.forecastWindow && p.t<=current.t);
+  const span = recent.length ? recent.at(-1).t-recent[0].t : 0;
+  const fit = fitTrend(recent,key,current.t);
+  const slope = span > 0 && Math.abs(fit.slope*span/60)>=resolution ? fit.slope : 0;
+  return {status:slope ? "Recent trend preview" : "Flat preview", fitted:current[key], slope,
+          projectionSeconds:C.previewHorizon, preview:true, aboveThreshold:current[key]>=limit};
+}
+
+// SOURCES.md §5 [R2–R4, R10–R11]. Measure the observed return during marked rest.
+function recoveryStep(channel, x, t, start) {
+  channel.remaining = x;
+  channel.recovered = 100*(channel.initial-x)/channel.initial;
+  if (channel.half == null) {
+    channel.below = x <= channel.initial/2 ? channel.below ?? t : null;
+    if (channel.below != null && t-channel.below >= C.halfHold) channel.half = channel.below-start;
+  }
+}
+
+const emptyTotal = () => ({observed:0, valid:0, wet:0, heat:0, load:0, wetLoad:0, wetHeat:0, D:0});
+
+class Analysis {
+  constructor() {
+    this.rows = [];
+    this.records = [];
+    this.candidates = [];
+    this.slowCandidates = [];
+    this.force = [];
+    this.events = [];
+    this.floor = [];
+    this.identity = "";
+    this.last = null;
+    this.segment = null;
+    this.serial = 0;
+    this.dropped = 0;
+    this.sessionTotal = emptyTotal();
+    this.pendingGap = false;
+    this.cycles = {count:0, wet:0, unknown:0};
+    this.resetTransient();
+  }
+
+  append(row) {
+    this.records.push({...row,source:this.source});
+    if (this.records.length > 36000) {
+      this.records.splice(0, 1000);
+      this.dropped += 1000;
+    }
+  }
+
+  resetTransient() {
+    this.flags = {};
+    this.clearTrend();
+    this.pair = null;
+    this.pairTimes = [0,0];
+    this.previous = null;
+    this.previousObserved = null;
+    this.context = [];
+    this.floor = [];
+    this.loading = null;
+    this.lastCycle = -Infinity;
+    this.predictions = {};
+  }
+
+  interrupt(reason, t = this.last?.t) {
+    if (this.segment) {
+      this.endRecovery(reason, t);
+      this.append({kind:"segment end", t, reason, baseline:this.segment.baseline, ...this.segment.total});
+      this.segment.end = t;
+      this.completed = this.segment;
+      for (const key of Object.keys(this.sessionTotal)) this.sessionTotal[key] += this.segment.total[key];
+    }
+    this.segment = null;
+    this.reason = reason;
+    this.pendingGap = true;
+    this.candidates = [];
+    this.slowCandidates = [];
+    this.validSince = null;
+    this.resetTransient();
+  }
+
+  accept(p) {
+    const identity = snapshotIdentity(p);
+    if (this.last && p.boot === this.last.boot && p.connection === this.last.connection && p.t <= this.last.t) return false;
+    const boundary = identity !== this.identity || (this.last && p.t-this.last.t > C.snapshotGap);
+    if (boundary) this.interrupt("Device settings or measurement continuity changed", this.last?.t);
+    const issue = quality(p);
+    if (issue && (this.segment || this.validSince != null)) this.interrupt(issue,p.t);
+    this.last = p;
+    this.identity = identity;
+    this.issue = issue;
+    const rawGap=boundary || this.pendingGap;
+    const raw = {kind:"sample",t:p.t,p,reason:issue || "Baseline required",rawGap,gap:rawGap || !!issue};
+    this.pendingGap = false;
+    this.rows.push(raw);
+    if (this.rows.length > 500) this.rows.shift();
+    if (issue) {
+      this.reason = issue;
+      this.append(raw);
+      return true;
+    }
+    this.validSince ??= p.t;
+    const newPair = p.cond.every((q,i) => q.t > this.pairTimes[i]);
+    const [tc,tr] = p.temp;
+    const previousSlow = this.slowCandidates.at(-1);
+    if (!previousSlow || (p.fsr.t>previousSlow.forceT && p.tempT.every((t,i)=>t>previousSlow.tempT[i]))) {
+      this.slowCandidates.push({t:p.t, tc, tr, f:p.fsr.pct, raw:p.fsr.raw, mv:p.fsr.mv,
+                                forceT:p.fsr.t, tempT:p.tempT});
+    }
+    this.slowCandidates = this.slowCandidates.filter(q=>p.t-q.t<=C.baselineWindow);
+    if (newPair) {
+      const [c,r] = p.cond.map(q=>q.mv);
+      this.pairTimes = p.cond.map(q=>q.t);
+      this.candidates.push({t:p.t,c,r});
+    }
+    this.candidates = this.candidates.filter(q => p.t-q.t <= C.baselineWindow);
+    if (!this.segment) {
+      this.append(raw);
+      return true;
+    }
+    const {baseline:b,total} = this.segment;
+    const H = tc-b.tc-(tr-b.tr), L = p.fsr.pct-b.f;
+    if (newPair || !this.pair) {
+      // Advance the slow moisture signal only after both mux channels update [R8].
+      const [dc,dr] = p.cond.map((q,i)=>q.mv-(i ? b.r : b.c));
+      this.pair = {dc,dr,M:dc-dr, newest:Math.max(...p.cond.map(q=>q.t))};
+    }
+    const {dc,dr,M,newest} = this.pair;
+    const observation = {t:p.t,M,H,L,dc,dr,tcChange:tc-b.tc};
+    const problems = {};
+    if (!fresh(p.t,newest,C.probeAge)) problems.M = "Held pair stale";
+    if (problems.M) {
+      // A fresh individual probe is not a fresh independent pair.
+      this.flags = {};
+      if (this.forecastReady) this.trend = [];
+      else this.clearTrend();
+      this.previous = null;
+      this.previousObserved = null;
+      this.predictions = {};
+      this.endRecovery(problems.M,p.t);
+    } else {
+      const channels = {Wet:[M,C.wet], Heat:[H,C.heat], Loading:[L,C.load],
+                        "Lower electrode response":[-M,-C.lower], Unloading:[-L,-C.unload]};
+      for (const [key,[v,limit]] of Object.entries(channels)) {
+        this.flags[key] = warning(this.flags[key],v,limit,p.t);
+      }
+      const elapsed = p.t - (this.previousObserved ?? p.t);
+      if (elapsed > 0 && elapsed <= C.snapshotGap) total.observed += elapsed;
+      this.previousObserved = p.t;
+      if (this.previous && !this.segment.recovery?.active) exposure(total,this.previous,observation);
+      this.previous = observation;
+      this.context.push({t:p.t, expires:Math.min(newest,...p.cond.map(q=>q.t))+C.probeAge,M,id:b.id});
+      this.context = this.context.filter(q=>p.t-q.t<=26);
+      this.updateTrend(observation,newPair);
+      if (this.segment.recovery?.active) {
+        for (const [key,ch] of Object.entries(this.segment.recovery.channels)) {
+          if (key !== "M" || newPair) recoveryStep(ch,observation[key],p.t,this.segment.recovery.start);
+        }
+      }
+    }
+    Object.assign(raw,observation,{
+      M:problems.M ? null : M, pairAge:p.t-newest,
+      reason:problems.M || "", baseline:b, ...total, exposurePaused:!!this.segment.recovery?.active,
+      flags:structuredClone(this.flags), predictions:this.predictions,
+      recovery:this.segment.recovery && structuredClone(this.segment.recovery)
+    });
+    this.append(raw);
+    return true;
+  }
+
+  totals() {
+    return Object.fromEntries(Object.entries(this.sessionTotal)
+      .map(([key,value])=>[key,value+(this.segment?.total[key]??0)]));
+  }
+
+  // SOURCES.md §3 [R1, R2, R4, R8]. Fit the reference using separate channel medians.
+  capture() {
+    const a = this.candidates;
+    const elapsed = this.last && this.validSince != null ? this.last.t-this.validSince : 0;
+    if (this.issue) return {reason:this.issue};
+    if (elapsed < C.baselineWindow || a.length < C.pairs) {
+      return {reason:`Stable capture · ${Math.min(15,elapsed).toFixed(0)}/15 s · ${a.length} pairs`};
+    }
+    const slow = this.slowCandidates;
+    if (slow.length<C.baselineWindow || slow.at(-1).t-slow[0].t<C.baselineWindow*0.8) {
+      return {reason:"Waiting for sufficient independent temperature and force coverage"};
+    }
+    const limits = {M:C.wet,H:C.heat,L:C.load};
+    const differential = {M:a.map(p=>p.c-p.r),H:slow.map(p=>p.tc-p.tr),L:slow.map(p=>p.f)};
+    const noise = Object.fromEntries(Object.entries(differential).map(([key,x])=>[key,sigma(x)]));
+    if (Object.keys(noise).some(key=>unstable(differential[key],limits[key]*C.noiseRatio)) ||
+        ["c","r","tc","tr","f"].some((key,i)=>unstable((i<2?a:slow).map(p=>p[key]),[C.wet,C.wet,C.heat,C.heat,C.load][i]*C.noiseRatio))) {
+      return {reason:"Baseline unstable · hold placement and loading steady"};
+    }
+    const b = Object.fromEntries(["c","r","tc","tr","f","raw","mv"].map(key=>[key,median((key==="c"||key==="r"?a:slow).map(q=>q[key]))]));
+    return {values:{...b,noise}};
+  }
+
+  setBaseline() {
+    const {values,reason} = this.capture();
+    if (!values) return reason;
+    const t = this.last.t;
+    const history = this.candidates, slow = this.slowCandidates, start = this.validSince;
+    const pairTimes = this.pairTimes;
+    this.interrupt("New baseline",t);
+    this.candidates = history;
+    this.slowCandidates = slow;
+    this.validSince = start;
+    this.pairTimes = pairTimes;
+    const baseline = Object.freeze({...values,id:++this.serial,t,version:C.version,device:this.identity});
+    this.segment = {baseline,total:emptyTotal(),cycles:{count:0,wet:0,unknown:0}};
+    this.append({kind:"baseline",t,baseline,p:this.last});
+    return "";
+  }
+
+  clearTrend() {
+    this.trend = [];
+    this.forecastSince = null;
+    this.forecastPairs = 0;
+    this.forecastReady = false;
+  }
+
+  updateTrend(p,newPair) {
+    const previewOnly = this.segment.recovery?.active ||
+      this.flags["Lower electrode response"]?.active || this.flags.Unloading?.active ||
+      p.M <= C.lower || p.L <= C.unload;
+    const noise = this.segment.baseline.noise;
+    if (newPair) {
+      this.forecastSince ??= p.t;
+      this.forecastPairs++;
+      const last = this.trend.at(-1);
+      if (last && (Math.abs(p.M-last.M)>Math.max(4,3*noise.M) ||
+                   Math.abs(p.H-last.H)>Math.max(0.4,3*noise.H))) this.trend = [];
+      this.trend.push(p);
+      this.trend = this.trend.filter(q=>p.t-q.t<=C.forecastWindow);
+    }
+    const span = p.t - (this.forecastSince ?? p.t);
+    const points = this.forecastPairs;
+    this.forecastReady ||= span>=C.minSpan && points>=C.minPoints;
+    if (!this.forecastReady) {
+      const collecting = {status:"Collecting trend",span,points};
+      this.predictions = {M:collecting,H:collecting};
+      return;
+    }
+    this.predictions = Object.fromEntries([
+      ["M", C.wet, C.electrodeResolution], ["H", C.heat, C.temperatureResolution]
+    ].map(([key,limit,resolution])=>{
+      const fit = previewOnly ? {} : forecast(this.trend,key,limit,noise[key],resolution,p.t,p[key]);
+      const preview = quickProjection(p,this.trend,key,Math.max(resolution,noise[key]),limit);
+      return [key,{...fit,preview}];
+    }));
+  }
+
+  restartForecastFit() {
+    // Keep the preview visible while the qualified fit collects post-transition data.
+    this.trend = [];
+    this.predictions = Object.fromEntries(Object.entries(this.predictions)
+      .map(([key,prediction])=>[key,prediction.preview ? {preview:prediction.preview} : prediction]));
+  }
+
+  startRecovery() {
+    const p = this.rows.at(-1), s = this.segment;
+    if (!s || !p || p.reason || p.baseline?.id !== s.baseline.id) return "Fresh baseline-relative observation required";
+    if (s.recovery?.active) return "Recovery already running";
+    const channels = {};
+    for (const [key,resolution] of [["M",C.electrodeResolution],["H",C.temperatureResolution]]) {
+      if (p[key] > Math.max(3*s.baseline.noise[key],resolution)) {
+        channels[key] = {initial:p[key],remaining:p[key],recovered:0};
+      }
+    }
+    if (!Object.keys(channels).length) return "Inadequate positive starting excess above baseline noise";
+    s.recovery = {start:p.t,active:true,channels};
+    this.restartForecastFit();
+    this.previous = null;
+    this.append({kind:"recovery start",t:p.t,baseline:s.baseline,recovery:structuredClone(s.recovery)});
+    return "";
+  }
+
+  endRecovery(reason = "Ended by operator", t = this.last?.t) {
+    const r = this.segment?.recovery;
+    if (!r?.active) return;
+    Object.assign(r,{active:false,end:t,reason});
+    this.restartForecastFit();
+    this.previous = null;
+    this.append({kind:"recovery end",t,reason,baseline:this.segment.baseline,recovery:structuredClone(r)});
+  }
+
+  // SOURCES.md §4 [R6, R12]. Local voltage cycles with a robust floor and hysteresis.
+  acceptForce(row) {
+    const [seq,t,pct,mv,raw] = row;
+    const last = this.force.at(-1);
+    if (last && (seq <= last.seq || t <= last.t)) return;
+    const dt = last ? t-last.t : 0;
+    const missing = last ? Math.max(seq-last.seq-1,Math.round(dt*C.forceHz)-1,0) : 0;
+    const gap = !!last && (seq !== last.seq+1 || dt > C.forceGap);
+    const saturates = raw >= 4095 || !finite(pct);
+    const context = this.context.findLast(q=>q.t <= t);
+    const wet = context && context.id === this.segment?.baseline.id && t <= context.expires ? context.M >= C.wet : null;
+    const p = {seq,t,pct,mv,raw,wet,gap,dt,missing};
+    this.force.push(p);
+    if (this.force.length > 1200) this.force.shift();
+    if (gap || saturates) {
+      this.floor = [];
+      this.loading = null;
+    }
+    if (saturates) return;
+    this.floor = this.floor.filter(q=>t-q.t<=5);
+    const localFloor = () => {
+      const ordered = this.floor.map(q=>q.pct).sort((a,b)=>a-b);
+      return ordered[Math.floor(ordered.length*0.1)];
+    };
+    if (this.loading) {
+      const e = this.loading;
+      if (pct > e.peak.pct) e.peak = p;
+      if (pct <= e.floor+C.cycleRelease) {
+        this.loading = null;
+        this.lastCycle = e.start;
+        const event = {kind:"cycle",t:e.peak.t,peak:e.peak.pct,duration:t-e.start,wet:e.peak.wet,
+                       mv:e.peak.mv,raw:e.peak.raw,seq:e.peak.seq,baseline:this.segment?.baseline};
+        for (const counts of [this.cycles,this.segment?.cycles].filter(Boolean)) {
+          counts.count++;
+          if (event.wet === null) counts.unknown++;
+          if (event.wet) counts.wet++;
+        }
+        this.events.push(event);
+        if (this.events.length > 500) this.events.shift();
+        this.append(event);
+      } else if (t-e.start>=5 && this.floor.length>=50 && localFloor()>=e.floor+C.cycleTrigger) {
+        // A persistent shift can establish a new local floor without counting a cycle.
+        this.loading = null;
+      }
+      this.floor.push(p);
+      return;
+    }
+    if (this.floor.length >= 50 && t-this.lastCycle >= C.cycleSeparation) {
+      const low = localFloor();
+      if (pct >= low+C.cycleTrigger) {
+        this.loading = {start:t,floor:low,peak:p};
+        return;
+      }
+    }
+    this.floor.push(p);
+  }
+}
+
+function csvCell(v) {
+  const value = v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+  return '"' + value.replaceAll('"','""') + '"';
+}
+</script>
 
 <script>
 "use strict";
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
+const a = new Analysis();
+const fmt = (v,d=1) => finite(v) ? v.toFixed(d) : "—";
+const sec = v => finite(v) ? `${v.toFixed(1)} s` : "—";
+const signed = (v,d=1) => finite(v) ? (v>0?"+":"")+v.toFixed(d) : "—";
+const palette = {moist:"#087b79",heat:"#ad522d",ref:"#6a48a5",force:"#235a9b"};
+const ns = (color,key,dashed=false) => ({color,get:r=>r[key],dashed});
+let online = false, info = {}, lastNew = 0, lastPoll = 0, fastCursor = 0, fastWarm = false, busy = false;
+let rawWindow = 60, frozen = null, deviceKey;
 
-const state = {
-  periodMs: 500,
-  windowS: 60,
-  maxAgeS: 180,       // client-side history kept (matches the 3m window)
-  paused: false,
-  samples: [],        // raw /api/latest objects, oldest first
-  lastT: -1,
-  lastOkAt: 0,
-  failures: 0,
-  hoverX: null,       // css px within temp chart, or null
-};
-
-const trial = {
-  baseline: null,
-  thresholds: null,
-  exceededSince: {},
-  records: [],
-};
-
-// ---------------------------------------------------------------- helpers
-const css = getComputedStyle(document.documentElement);
-const color = (name) => css.getPropertyValue(name).trim();
-const fmt = (v, d) => (v === null || v === undefined || Number.isNaN(v) ? "--" : v.toFixed(d));
+async function get(path, options) {
+  const response = await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(3500),...options});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Device request failed");
+  return data;
+}
 
 function fitCanvas(canvas) {
-  const dpr = window.devicePixelRatio || 1;
-  const r = canvas.getBoundingClientRect();
-  const w = Math.max(1, Math.round(r.width * dpr));
-  const h = Math.max(1, Math.round(r.height * dpr));
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio || 1;
+  if (!w || !h) return null;
+  const px = Math.round(w*dpr), py = Math.round(h*dpr);
+  if (canvas.width !== px || canvas.height !== py) {canvas.width=px;canvas.height=py;}
   const ctx = canvas.getContext("2d");
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, r.width, r.height);
-  return { ctx, w: r.width, h: r.height };
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  return {ctx,w,h};
 }
 
-function niceStep(range, count) {
-  const raw = range / count;
-  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const n = raw / mag;
-  return (n >= 5 ? 10 : n >= 2 ? 5 : n >= 1 ? 2 : 1) * mag;
-}
-
-// Draws one series as a polyline, breaking the line at null values.
-function strokeSeries(ctx, pts, X, Y, get, stroke, dash) {
-  ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.setLineDash(dash); ctx.lineJoin = "round";
+function strokeSeries(ctx,rows,X,Y,series) {
+  let last, previous;
   ctx.beginPath();
-  let pen = false;
-  for (const p of pts) {
-    const v = get(p);
-    if (v === null || v === undefined) { pen = false; continue; }
-    pen ? ctx.lineTo(X(p.t), Y(v)) : ctx.moveTo(X(p.t), Y(v));
-    pen = true;
+  for (const r of rows) {
+    const v = series.get(r);
+    if (!finite(v)) {last=null;continue;}
+    const x = X(r.t), y = Y(v);
+    if (!last || r.gap || previous?.baseline?.id !== r.baseline?.id) {
+      ctx.moveTo(x,y);
+      ctx.lineTo(x+0.5,y);
+    } else ctx.lineTo(x,y);
+    last=r;
+    previous=r;
   }
+  ctx.strokeStyle=series.color;
+  ctx.lineWidth=2;
+  ctx.setLineDash(series.dashed?[5,4]:[]);
   ctx.stroke();
   ctx.setLineDash([]);
 }
 
-function extent(pts, getters) {
-  let lo = Infinity, hi = -Infinity;
-  for (const p of pts) for (const g of getters) {
-    const v = g(p);
-    if (v !== null && v !== undefined) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+function chart(id, rows, series, {now=0,span=120,lines=[],future,forecastWindow=false,markers=[],shade,relative=false,status,minSpan=1,minimum=-Infinity}={}) {
+  const c = fitCanvas($(id));
+  if (!c) return;
+  const {ctx,w,h} = c;
+  const left=47,right=w-14,top=18,bottom=h-29;
+  const horizon=future?.preview ? C.previewHorizon : future?.aboveThreshold ? C.aboveHorizon : C.horizon;
+  const start=now-span, finish=now+(forecastWindow ? horizon : 0);
+  const projectionEnd=future?.eta ?? future?.projectionSeconds;
+  const nowX=forecastWindow ? left+(right-left)*0.68 : right;
+  const data=rows.filter(r=>r.t>=start && r.t<=now);
+  const values=[...data.flatMap(r=>series.map(s=>s.get(r))).filter(finite),...lines.map(v=>v[0])];
+  if (projectionEnd != null) values.push(future.fitted, future.fitted+future.slope*projectionEnd/60);
+  const [lo,hi]=chartBounds(values,minSpan,minimum);
+  const X=t=>t<=now?left+(t-start)/span*(nowX-left):nowX+(t-now)/horizon*(right-nowX);
+  const Y=v=>bottom-(v-lo)/(hi-lo)*(bottom-top);
+  ctx.font="11px system-ui";ctx.fillStyle="#49606e";
+  for (let i=0;i<=4;i++) {
+    const v=lo+(hi-lo)*i/4,y=Y(v);
+    ctx.fillText(fmt(v,hi-lo<12?1:0),2,y+4);
+    ctx.fillStyle="#e5edf0";ctx.fillRect(left,y,right-left,1);ctx.fillStyle="#49606e";
   }
-  return [lo, hi];
-}
-
-// ---------------------------------------------------------------- temperature chart
-const TEMP_SERIES = [
-  { get: (p) => p.temp[0], color: "--s-temp-a", dash: [],     label: "A" },
-  { get: (p) => p.temp[1], color: "--s-temp-b", dash: [6, 4], label: "B" },
-];
-
-function visibleSamples() {
-  const s = state.samples;
-  if (!s.length) return [];
-  const t0 = s[s.length - 1].t - state.windowS;
-  return s.filter((p) => p.t >= t0);
-}
-
-function drawTempChart() {
-  const canvas = $("tempChart");
-  const { ctx, w, h } = fitCanvas(canvas);
-  const pad = { l: 44, r: 12, t: 12, b: 26 };
-  const pts = visibleSamples();
-  const getters = TEMP_SERIES.map((s) => s.get);
-  let [lo, hi] = extent(pts, getters);
-
-  ctx.font = "12px " + color("--font-mono");
-  ctx.fillStyle = color("--muted-fg");
-  if (pts.length < 2 || !Number.isFinite(lo)) {
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("Waiting for data…", w / 2, h / 2);
-    $("tempTip").hidden = true;
-    return;
+  for (let i=0;i<=4;i++) {
+    const t=forecastWindow?[start,start+span/2,now,now+horizon/2,finish][i]:start+span*i/4;
+    const label=relative?`${Math.max(0,t).toFixed(0)}s`:`${t>now?"+":""}${(t-now).toFixed(0)}s`;
+    ctx.textAlign=i===0?"left":i===4?"right":"center";
+    ctx.fillText(label,X(t),h-8);
   }
-  if (hi - lo < 1) { const m = (hi + lo) / 2; lo = m - 0.5; hi = m + 0.5; }
-  const padY = (hi - lo) * 0.12; lo -= padY; hi += padY;
-
-  const tEnd = pts[pts.length - 1].t;
-  const tStart = tEnd - state.windowS;
-  const X = (t) => pad.l + ((t - tStart) / state.windowS) * (w - pad.l - pad.r);
-  const Y = (v) => pad.t + (1 - (v - lo) / (hi - lo)) * (h - pad.t - pad.b);
-
-  // y grid + labels
-  const step = niceStep(hi - lo, 5);
-  const dec = step < 1 ? (step < 0.1 ? 2 : 1) : 0;
-  ctx.strokeStyle = color("--grid"); ctx.lineWidth = 1;
-  ctx.textAlign = "right"; ctx.textBaseline = "middle";
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
-    const y = Math.round(Y(v)) + 0.5;
-    ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
-    ctx.fillText(v.toFixed(dec), pad.l - 8, y);
+  ctx.textAlign="left";
+  ctx.save();ctx.beginPath();ctx.rect(left,top,right-left,bottom-top);ctx.clip();
+  if (forecastWindow) {
+    ctx.fillStyle="#eff5fc";ctx.fillRect(nowX,top,right-nowX,bottom-top);
+    ctx.fillStyle="#526b80";ctx.fillRect(nowX,top,1,bottom-top);
+    ctx.fillText("Forecast",nowX+6,top+13);
   }
-  // x labels: seconds ago
-  ctx.textAlign = "center"; ctx.textBaseline = "top";
-  const xTicks = 4;
-  for (let i = 0; i <= xTicks; i++) {
-    const ago = state.windowS * (1 - i / xTicks);
-    ctx.fillText(ago === 0 ? "now" : `-${Math.round(ago)}s`, X(tEnd - ago), h - pad.b + 8);
-  }
-
-  for (const s of TEMP_SERIES) strokeSeries(ctx, pts, X, Y, s.get, color(s.color), s.dash);
-
-  // hover crosshair + tooltip
-  const tip = $("tempTip");
-  if (state.hoverX === null || state.hoverX < pad.l || state.hoverX > w - pad.r) { tip.hidden = true; return; }
-  let best = pts[0];
-  for (const p of pts) if (Math.abs(X(p.t) - state.hoverX) < Math.abs(X(best.t) - state.hoverX)) best = p;
-  const x = X(best.t);
-  ctx.strokeStyle = color("--muted-fg"); ctx.setLineDash([2, 3]);
-  ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, h - pad.b); ctx.stroke(); ctx.setLineDash([]);
-  for (const s of TEMP_SERIES) {
-    const v = s.get(best);
-    if (v === null) continue;
-    ctx.fillStyle = color(s.color);
-    ctx.beginPath(); ctx.arc(x, Y(v), 4, 0, Math.PI * 2); ctx.fill();
-  }
-  tip.innerHTML =
-    `<div>${fmt(tEnd - best.t, 1)} s ago</div>` +
-    TEMP_SERIES.map((s) => `<div style="color:${color(s.color)}">${s.label}: ${fmt(s.get(best), 2)} °C</div>`).join("");
-  tip.hidden = false;
-  tip.style.left = Math.min(Math.max(x, 70), w - 70) + "px";
-}
-
-// ---------------------------------------------------------------- probe charts
-const PROBE_SERIES = [
-  { canvas: "c1Spark", get: (p) => p.cond[0].mv, color: "--s-cond-1" },
-  { canvas: "c2Spark", get: (p) => p.cond[1].mv, color: "--s-cond-2" },
-];
-
-function drawProbeCharts(tEnd) {
-  const span = 60;
-  const pts = state.samples.filter((p) => p.t >= tEnd - span);
-  const scale = voltageScale(pts, PROBE_SERIES);
-  for (const s of PROBE_SERIES) {
-    drawVoltageChart(s.canvas, [s], pts, tEnd, span, scale);
-  }
-}
-
-function voltageScale(pts, series) {
-  const [min, max] = extent(pts, series.map((s) => s.get));
-  const low = Math.min(0, min);
-  const high = Math.max(0, max, low + 100);
-  const step = niceStep(high - low, 4);
-  return { lo: Math.floor(low / step) * step, hi: Math.ceil(high / step) * step, step };
-}
-
-function drawVoltageChart(canvasId, series, pts, tEnd, span, { lo, hi, step }) {
-  const { ctx, w, h } = fitCanvas($(canvasId));
-  const left = 64, top = 9, bottom = h - 9;
-  const X = (t) => left + ((t - (tEnd - span)) / span) * (w - left);
-  const Y = (v) => top + (1 - (v - lo) / (hi - lo)) * (bottom - top);
-
-  ctx.font = "11px " + color("--font-mono");
-  ctx.fillStyle = color("--muted-fg");
-  ctx.strokeStyle = color("--grid");
-  ctx.lineWidth = 1;
-  ctx.textAlign = "right";
-  ctx.textBaseline = "middle";
-  for (let v = lo; v <= hi; v += step) {
-    const y = Y(v);
-    ctx.fillText(`${v} mV`, left - 8, y);
-    ctx.beginPath();
-    ctx.moveTo(left, y);
-    ctx.lineTo(w, y);
-    ctx.stroke();
-  }
-  for (const s of series) strokeSeries(ctx, pts, X, Y, s.get, color(s.color), []);
-}
-
-// ---------------------------------------------------------------- render
-function probePair(p) {
-  return p.cond.every((c) => Number.isFinite(c.mv));
-}
-
-function trialValues(p, baseline) {
-  const temperature = p.temp.every(Number.isFinite) ? p.temp[0] - p.temp[1] : null;
-  if (!baseline || !probePair(p)) return { temperature };
-  const covered = p.cond[0].mv - baseline.covered;
-  const reference = p.cond[1].mv - baseline.reference;
-  return { covered, reference, localized: covered - reference, temperature };
-}
-
-function classifyTrial(p, values, previousTime) {
-  const limits = trial.thresholds;
-  if (!limits || !Number.isFinite(values.localized) || !Number.isFinite(values.temperature) ||
-      !Number.isFinite(p.fsr.pct)) {
-    trial.exceededSince = {};
-    const reason = !trial.baseline ? "Set a dry baseline to start."
-      : !limits ? "Apply your bench thresholds."
-      : "A probe, temperature, or pressure reading is missing.";
-    return { level: "Insufficient data", reason };
-  }
-  if (p.t - previousTime > 2.5) trial.exceededSince = {};
-  const checks = [
-    ["Localized rise", values.localized >= limits.voltage],
-    ["Temperature rise A − B", values.temperature >= limits.temperature],
-    ["Pressure", p.fsr.pct >= limits.pressure],
-  ];
-  const active = checks.filter(([label, exceeded]) => {
-    if (!exceeded) {
-      delete trial.exceededSince[label];
-      return false;
+  for (let i=1;i<data.length;i++) {
+    const p=data[i-1], r=data[i];
+    if (r.gap || r.baseline?.id !== p.baseline?.id || shade?.(p)) {
+      ctx.fillStyle=r.gap?"#e7edf0":r.baseline?.id!==p.baseline?.id?"#a9c1ca":"#d9f0ed";
+      ctx.fillRect(X(p.t),top,Math.max(1,X(r.t)-X(p.t)),bottom-top);
     }
-    trial.exceededSince[label] ??= p.t;
-    return p.t - trial.exceededSince[label] >= 5;
-  }).map(([label]) => label);
-  const level = active.includes("Localized rise") && active.length > 1 ? "High"
-    : active.length ? "Moderate" : "Low";
-  return { level, reason: active.length ? active.join(" · ") + " above threshold"
-    : "No threshold exceeded for 5 seconds." };
+  }
+  for (const [v,label,advisory] of lines) {
+    ctx.strokeStyle=advisory?"#96613b":"#8498a4";ctx.lineWidth=1;ctx.setLineDash([4,4]);
+    ctx.beginPath();ctx.moveTo(left,Y(v));ctx.lineTo(right,Y(v));ctx.stroke();
+    ctx.setLineDash([]);ctx.fillStyle="#49606e";
+    ctx.fillText(label,left+4,Math.max(top+11,Y(v)-4));
+  }
+  for (const s of series) strokeSeries(ctx,data,X,Y,s);
+  if (projectionEnd != null) {
+    const endValue=future.fitted+future.slope*projectionEnd/60;
+    strokeSeries(ctx,[{t:now,v:future.fitted},{t:now+projectionEnd,v:endValue}],
+      X,Y,ns(series[0].color,"v",true));
+    if (future.eta != null) {
+      ctx.fillStyle=series[0].color;ctx.beginPath();
+      ctx.arc(X(now+projectionEnd),Y(endValue),4,0,2*Math.PI);ctx.fill();
+    }
+  }
+  for (const e of markers.filter(r=>r.t>=start && r.t<=now)) {
+    ctx.fillStyle=palette.force;ctx.beginPath();ctx.arc(X(e.t),Y(e.peak),3.5,0,2*Math.PI);ctx.fill();
+  }
+  if (status || !data.some(r=>series.some(s=>finite(s.get(r))))) {
+    const label=status || "Waiting for valid observations";
+    const x=(left+right)/2,y=(top+bottom)/2;
+    const textWidth=ctx.measureText(label).width;
+    ctx.fillStyle="#f3f8f9";ctx.fillRect(x-textWidth/2-8,y-13,textWidth+16,20);
+    ctx.fillStyle="#49606e";ctx.textAlign="center";ctx.fillText(label,x,y);
+  }
+  ctx.restore();
 }
 
-function eligibleBaseline() {
-  const points = [];
-  for (let i = state.samples.length - 1; i >= 0; --i) {
-    const p = state.samples[i];
-    const next = points[points.length - 1];
-    if (state.lastT - p.t > 5 || !probePair(p) || (next && next.t - p.t > 2.5)) break;
-    points.push(p);
-  }
-  return points.length >= 5 && points[0].t - points[points.length - 1].t >= 2 ? points : [];
+function cards(id, pairs) {
+  $(id).replaceChildren(...pairs.map(([label,value,ratio])=>{
+    const div=document.createElement("div");div.className="number";
+    const title=document.createElement("span");title.textContent=label;
+    const number=document.createElement("strong");number.textContent=value;
+    div.append(title,number);
+    if (ratio != null) {
+      const bar=document.createElement("progress");
+      bar.max=100;bar.value=Math.min(100,Math.max(0,ratio));bar.setAttribute("aria-label",label);
+      div.append(bar);
+    }
+    return div;
+  }));
 }
 
-function renderTrial(last) {
-  const fresh = Date.now() - state.lastOkAt <= Math.max(2500, 4 * state.periodMs);
-  const values = fresh ? trialValues(last, trial.baseline) : {};
-  $("setBaseline").disabled = !fresh || !eligibleBaseline().length;
-  $("exportTrial").disabled = !trial.records.length;
-  const baseline = trial.baseline;
-  $("baselineStatus").textContent = baseline
-    ? `Dry baseline · Covered ${fmt(baseline.covered, 0)} mV · Reference ${fmt(baseline.reference, 0)} mV`
-    : "Place both heads on dry samples, then capture the baseline.";
-  for (const [id, value, unit, decimals] of [
-    ["trialCovered", values.covered, "mV", 0],
-    ["trialReference", values.reference, "mV", 0],
-    ["trialLocalized", values.localized, "mV", 0],
-    ["trialTemperature", values.temperature, "°C", 1],
-  ]) {
-    $(id).textContent = Number.isFinite(value) ? `${fmt(value, decimals)} ${unit}` : "--";
+function visibleForecast(key) {
+  const f=online ? a.predictions[key] : null;
+  if (f?.eta == null && f?.projectionSeconds == null) return f?.preview ?? f;
+  const elapsed=a.last.t-f.at;
+  if (f.projectionSeconds != null) {
+    return {...f,preview:false,fitted:f.fitted+f.slope*elapsed/60};
   }
-  const status = !fresh ? { level: "Insufficient data", reason: "Waiting for live readings." }
-    : last.trial?.baseline === baseline && last.trial?.thresholds === trial.thresholds
-      ? last.trial.status : null;
-  $("trialLevel").textContent = $("trialLevel").dataset.level = status?.level ?? "Insufficient data";
-  $("trialReason").textContent = status?.reason ?? "Waiting for the next reading.";
-  const pts = state.samples.filter((p) => p.t >= last.t - 60 && p.trial?.baseline === baseline);
-  const series = [
-    { get: (p) => p.trial.values.covered, color: "--s-cond-1" },
-    { get: (p) => p.trial.values.localized, color: "--s-cond-2" },
+  if (elapsed>=f.eta) return f.preview ?? {status:"Awaiting next independent observation"};
+  return {...f,preview:false,eta:f.eta-elapsed,fitted:f.fitted+f.slope*elapsed/60};
+}
+
+function forecastText(key,unit,value) {
+  const f=visibleForecast(key);
+  const trend=finite(f?.slope)?` · ${signed(f.slope,2)} ${unit}/min`:"";
+  const eta=f?.eta!=null?` in ~${Math.max(5,Math.round(f.eta/5)*5)} s`:"";
+  const detail = f?.status === "Collecting trend" ?
+    `Collecting ${Math.min(C.minSpan,Math.floor(f.span))}/${C.minSpan} s · ${f.points} paired points (need ${C.minPoints})` :
+    {"Trend projection":`${C.aboveHorizon} s trend projection`, "Flat or falling":"No crossing forecast · flat or falling"}[f?.status] ??
+    f?.status ?? (online ? "Awaiting a valid baseline and paired readings" : "Waiting for live data");
+  return `${signed(value)} ${unit} · ${f?.aboveThreshold?"At or above threshold · ":""}${detail}${eta}${trend}`;
+}
+
+function draw() {
+  const p=a.rows.at(-1), last=a.last, t=last?.t ?? 0;
+  const rows=a.rows.filter(r=>r.p.boot===last?.boot && r.p.connection===last?.connection);
+  const raw=(frozen?.rows??rows).map(row=>({...row,gap:row.rawGap,baseline:null}));
+  const rawEnd=frozen?.time ?? t;
+  const segment=a.segment ?? a.completed;
+  const r=segment?.recovery;
+  const threshold=(value,label,advisory)=>[value,label,advisory];
+  const zero=threshold(0,"Baseline");
+  const charts=[
+    ["moisture","M",palette.moist,C.wet,C.lower],
+    ["heat","H",palette.heat,C.heat],
+    ["loading","L",palette.force,C.load,C.unload]
   ];
-  drawVoltageChart("trialTrend", series, pts, last.t, 60, voltageScale(pts, series));
-}
-
-function formatProbeDifference(coveredMv, referenceMv) {
-  if (!Number.isFinite(coveredMv) || !Number.isFinite(referenceMv)) return "--";
-  const difference = Math.round(coveredMv - referenceMv);
-  return difference > 0 ? `+${difference}` : String(difference);
+  for (const [id,key,color,upper,lower] of charts) {
+    chart(id,rows,[ns(color,key)],{now:t, future:visibleForecast(key),forecastWindow:key!=="L",minSpan:key==="H"?4:24,
+      lines:[zero,threshold(upper,`+${upper} threshold`),...(lower?[threshold(lower,`${lower} advisory`,true)]:[])],
+      shade:q=>q[key]>=upper});
+  }
+  chart("electrodes",rows,[ns(palette.moist,"dc"),ns(palette.ref,"dr",true)],{now:t,lines:[zero],minSpan:16});
+  chart("fast",a.force,[ns(palette.force,"pct")],{now:a.force.at(-1)?.t ?? t,span:15,minSpan:12,minimum:0,markers:a.events,shade:p=>p.wet});
+  chart("exposure",rows,[{color:palette.moist,get:q=>q.reason||q.exposurePaused?null:q.D}],{now:t,minimum:0,shade:q=>q.M>=C.wet&&q.L>=C.load});
+  const recent=r?rows.filter(q=>q.baseline?.id===segment.baseline.id && q.t>=r.start && q.t<=(r.end??t))
+    .map(q=>({...q,t:q.t-r.start})): [];
+  const recoverySeries=[["M",palette.moist],["H",palette.heat]].map(([key,color],i)=>({
+    color,dashed:!!i,get:q=>q.reason?null:finite(q[key]) && r?.channels[key] ? q[key]/r.channels[key].initial*100 : null
+  }));
+  const restNow=r?(r.end??t)-r.start:0;
+  chart("recovery",recent,recoverySeries,{now:restNow,span:Math.max(15,Math.min(180,restNow)),
+    relative:true,lines:[[100,"Start"],[50,"Half remaining"],[0,"Baseline"]]});
+  const channels=(read,colors)=>colors.map((color,i)=>({color,dashed:i===1,get:q=>read(q.p,i)}));
+  chart("temperature",raw,channels((s,i)=>s.temp[i],[palette.heat,palette.ref]),{now:rawEnd,span:rawWindow,minSpan:3});
+  chart("rawProbes",raw,channels((s,i)=>s.cond[i].mv,[palette.moist,palette.ref]),{now:rawEnd,span:rawWindow,minSpan:16});
+  return p;
 }
 
 function render() {
-  const s = state.samples;
-  const last = s[s.length - 1];
-  if (!last) return;
-
-  $("tempA").textContent = fmt(last.temp[0], 1);
-  $("tempB").textContent = fmt(last.temp[1], 1);
-
-  const pct = last.fsr.pct;
-  $("fsrPct").textContent = fmt(pct, 0);
-  $("fsrMv").textContent = `${fmt(last.fsr.mv, 0)} mV · raw ${last.fsr.raw ?? "--"}`;
-  const level = last.fsr.level || "none";
-  $("fsrLevel").dataset.level = level;
-  $("fsrLevel").textContent = level === "none" ? "No press" : `${level[0].toUpperCase()}${level.slice(1)} press`;
-  const arcPct = Math.max(0, Math.min(100, pct ?? 0));
-  const arc = $("fsrArc");
-  arc.style.strokeDasharray = `${arcPct} 200`;     // dash grows from the left end
-  arc.style.opacity = arcPct < 0.5 ? 0 : 1;          // round caps would leave a dot at 0 %
-
-  last.cond.forEach((c, i) => {
-    const n = i + 1;
-    $(`c${n}Mv`).textContent = fmt(c.mv, 0);
-    $(`c${n}Us`).textContent = c.us == null ? "Uncalibrated" : `${fmt(c.us, 1)} µS`;
-  });
-  $("probeDeltaMv").textContent = formatProbeDifference(last.cond[0].mv, last.cond[1].mv);
-
-  $("uptime").textContent = formatUptime(last.t);
-  if (!state.paused) drawTempChart();
-  drawProbeCharts(last.t);
-  renderTrial(last);
+  const transport={usb:"USB",wifi:"Wi-Fi",mock:"simulation"}[info.transport];
+  $("connection").textContent=online ? (transport==="simulation"?"Simulation running":`Live ${transport ?? "device"}`) :
+    (transport?`${transport} · awaiting data`:"Connecting");
+  $("sim").hidden=!info.simulated;
+  $("sim").textContent=info.simulated?`SIMULATED DATA · ${info.simulated}`:"";
+  const p=draw(), raw=a.last, segment=a.segment ?? a.completed, b=a.segment?.baseline;
+  const ready=online?a.capture():{reason:"Waiting for live measurements"};
+  $("setBaseline").disabled=busy || !ready.values;
+  $("baseline").textContent=b?`Baseline #${b.id} · device time ${sec(b.t)} · ${ready.reason ?? "stable capture available"}`:
+    `Baseline required · ${!online?"waiting for live measurements":a.issue?"waiting for valid sensor inputs":
+      ready.reason ?? "ready to set baseline"}`;
+  const isValid=online && !!b && !!p && !p.reason && p.baseline?.id===b.id;
+  const running=!!a.segment?.recovery?.active;
+  $("startRest").disabled=!isValid || running;
+  $("endRest").disabled=!running;
+  for (const id of ["tare","excOn","excOff"]) $(id).disabled=!online || busy;
+  $("excState").textContent=online?`Excitation ${raw.enabled?"on":"off"} · ${raw.hz} Hz`:"Excitation —";
+  const pos=["Wet","Heat","Loading"].filter(key=>isValid&&a.flags[key]?.active);
+  const neg=["Lower electrode response","Unloading"].filter(key=>isValid&&a.flags[key]?.active);
+  const current={Wet:[p?.M,C.wet],Heat:[p?.H,C.heat],Loading:[p?.L,C.load]};
+  const concurrent=pos.filter(key=>current[key][0]>=current[key][1]*C.releaseRatio).length;
+  const level=concurrent>=2?2:pos.length?1:0;
+  $("condition").dataset.level=level;
+  $("severity").textContent=!online?"Data unavailable":!b?(a.issue?"Data unavailable":"Baseline required"):
+    !isValid?(p?.reason==="Held pair stale"?"Data unavailable":"Waiting for paired observation"):
+    ["No experimental flags","Caution","Elevated combined exposure"][level];
+  $("reason").textContent=pos.length?pos.map(key=>`↑ ${key} · ${sec(raw.t-a.flags[key].since)}`).join("  /  "):
+    (!isValid?(a.issue || (online ? p?.reason || "Collecting valid measurements" : "Waiting for a fresh device sample")):"");
+  const common=isValid && p.dc>=C.wet && p.dr>=C.wet && p.M<C.wet;
+  $("advisory").textContent=[...neg.map(key=>`↓ ${key} · ${sec(raw.t-a.flags[key].since)} · check placement or loading`),
+                            ...(common?["Both electrode responses are elevated"] : [])].join("  /  ");
+  $("outlook").textContent=online?["M","H"].map(key=>[key,visibleForecast(key)]).filter(([,v])=>v?.eta!=null)
+    .map(([key,v])=>`Conditional ${key==="M"?"moisture":"heat"} crossing in ~${Math.max(5,Math.round(v.eta/5)*5)} s`).join("  /  "):"";
+  $("moistureStatus").textContent=forecastText("M","mV",isValid?p.M:null)+(isValid?` · pair age ${sec(p.pairAge)}`:"");
+  $("heatStatus").textContent=forecastText("H","°C",isValid?p.H:null);
+  $("electrodesStatus").textContent=`Covered solid ${signed(isValid?p.dc:null)} mV · reference dashed ${signed(isValid?p.dr:null)} mV`;
+  $("loadingStatus").textContent=`${signed(isValid?p.L:null)} pp · covered temperature change ${signed(isValid?p.tcChange:null)} °C`;
+  const cycles=segment?.cycles ?? a.cycles, known=cycles.count-cycles.unknown;
+  const end=a.force.at(-1)?.t ?? 0, fast=a.force.filter(q=>q.t>=end-15), n=fast.length;
+  const span=n>1?end-fast[0].t:0;
+  const intervals=fast.slice(1);
+  const gaps=intervals.filter(q=>q.gap).length;
+  const missing=intervals.reduce((s,q)=>s+q.missing,0);
+  const maxGap=n>1?Math.max(...intervals.map(q=>q.dt)):null;
+  const jitter=n>1?Math.sqrt(intervals.reduce((s,q)=>s+(q.dt-1/C.forceHz)**2,0)/(n-1)):null;
+  const rolling=a.events.filter(e=>e.t>=end-60 && e.t<=end).length;
+  cards("cycleStats",[[segment?`Baseline #${segment.baseline.id} cycles`:"Session cycles",cycles.count],
+    ["Session cycles",a.cycles.count],["Moisture unknown",cycles.unknown],["Cycles in last 60 s",rolling]]);
+  $("wetCycleText").textContent=`Elevated moisture · ${cycles.wet}/${known} classifiable cycles`;
+  $("wetCycles").value=known?cycles.wet/known:0;
+  $("sampling").textContent=span?
+    `${fmt((n-1)/span)} Hz observed · target ${C.forceHz} Hz · max interval ${fmt(maxGap*1000,0)} ms · RMS timing error ${fmt(jitter*1000,1)} ms · ${fmt(Math.min(100,100*(n-1)/(span*C.forceHz)),0)}% nominal sample coverage · ${missing} estimated missing slots · ${gaps} detected gaps in trace`:
+    "Waiting for fast FSR measurements";
+  const total=segment?.total, r=segment?.recovery;
+  const durationLabels={wet:"Wet",heat:"Heat",load:"High loading",wetLoad:"Wet + loading",wetHeat:"Wet + heat"};
+  const monitored=segment && (a.segment?raw.t:segment.end ?? raw.t)-segment.baseline.t;
+  $("exposureSummary").textContent=total?`Baseline #${segment.baseline.id} · ${fmt(total.D,2)} index·s · ${sec(total.observed)} observed${monitored>0?` · ${fmt(100*total.observed/monitored,0)}% time coverage`:""} · ${sec(total.valid)} integrated at ~2 Hz`:
+    "Set a baseline to track exposure.";
+  if (total) $("exposureSummary").textContent +=
+    ` · session ${fmt(a.totals().D,2)} index·s · pauses during marked recovery`;
+  cards("durations",total?Object.entries(durationLabels).map(([key,label])=>[label,sec(total[key]),total.valid?100*total[key]/total.valid:0]):[]);
+  $("recoveryStatus").textContent=r?`${r.active?"Recovery in progress":r.reason} · ${sec((r.end??raw.t)-r.start)} elapsed · moisture solid, heat dashed`:
+    "Mark recovery after a measurable rise to track return toward baseline.";
+  cards("recoveryStats",r?Object.entries(r.channels).map(([key,ch])=>[
+    `${key==="M"?"Moisture":"Heat"} · ${fmt(ch.remaining,2)} ${key==="M"?"mV":"°C"} remaining · ${ch.half==null?"half return unconfirmed":`half return ${sec(ch.half)}`}`,
+    `${signed(ch.recovered)}% recovered${ch.recovered<0?" · worsening":ch.recovered>100?" · below baseline":""}`,ch.recovered]):[]);
+  cards("rawStats",[
+    ["Covered temperature",`${fmt(online?raw?.temp[0]:null,2)} °C`],["Reference temperature",`${fmt(online?raw?.temp[1]:null,2)} °C`],
+    ["Covered electrode",`${fmt(online?raw?.cond[0].mv:null)} mV${online&&raw.cond[0].t?` · age ${sec(raw.t-raw.cond[0].t)}`:""}`],["Reference electrode",`${fmt(online?raw?.cond[1].mv:null)} mV${online&&raw.cond[1].t?` · age ${sec(raw.t-raw.cond[1].t)}`:""}`],
+    ["Covered − reference",`${fmt(online&&raw.cond.every(q=>finite(q.mv))?raw.cond[0].mv-raw.cond[1].mv:null)} mV`],
+    ["Contact force response",`${fmt(online?raw?.fsr.pct:null)}% · ${fmt(online?raw?.fsr.mv:null,0)} mV · ${fmt(online?raw?.fsr.raw:null,0)} ADC`]
+  ]);
+  $("retention").textContent=`Keep this page open and export before closing or refreshing. Session memory retains up to 36,000 records and the latest 24 s of fast data.${a.dropped?` ${a.dropped} older records aged out.`:""}`;
 }
 
-function formatUptime(sec) {
-  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.floor(sec % 60);
-  return h ? `${h}h ${m}m` : m ? `${m}m ${s}s` : `${s}s`;
-}
-
-// ---------------------------------------------------------------- data
-function addSample(p) {
-  let previousTime = state.lastT;
-  if (p.t <= state.lastT) {
-    if (p.t < state.lastT - 5) {
-      state.samples = [];
-      trial.baseline = null;
-      trial.exceededSince = {};
-      previousTime = -1;
-    }
-    else return;
-  }
-  const values = trialValues(p, trial.baseline);
-  p.trial = { values, baseline: trial.baseline, thresholds: trial.thresholds,
-              status: classifyTrial(p, values, previousTime) };
-  trial.records.push(p);
-  state.lastT = p.t;
-  state.samples.push(p);
-  const cutoff = p.t - state.maxAgeS;
-  while (state.samples.length && state.samples[0].t < cutoff) state.samples.shift();
-}
-
-async function getJson(url, opts) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 3000);
-  try {
-    const r = await fetch(url, { ...opts, signal: ctrl.signal });
-    if (!r.ok) {
-      const body = await r.json().catch(() => ({}));
-      throw new Error(body.error || `HTTP ${r.status}`);
-    }
-    return await r.json();
-  } finally { clearTimeout(timer); }
+function offline(reason) {
+  if (online) a.interrupt(reason);
+  online=false;
+  fastWarm=false;
+  a.force=[];
+  fastCursor=0;
 }
 
 async function poll() {
-  if (!document.hidden) {
-    try {
-      addSample(await getJson("/api/latest"));
-      state.lastOkAt = Date.now();
-      state.failures = 0;
-      render();
-    } catch { state.failures++; }
-    await refreshExcitation();
-  }
-  updateStatus();
-  setTimeout(poll, state.periodMs);
-}
-
-function updateStatus() {
-  const age = Date.now() - state.lastOkAt;
-  let st = "live", text = "Live";
-  if (state.failures >= 3) { st = "offline"; text = "Offline, retrying"; }
-  else if (!state.lastOkAt || age > state.periodMs * 4) { st = "stale"; text = state.lastOkAt ? `Stale (${Math.round(age / 1000)}s)` : "Connecting…"; }
-  else if (state.paused) { text = "Live (chart paused)"; }
-  $("status").dataset.state = st;
-  $("statusText").textContent = text;
-  if (st !== "live" && state.samples.length) renderTrial(state.samples[state.samples.length - 1]);
-}
-
-// ---------------------------------------------------------------- controls
-function median(values) {
-  values.sort((a, b) => a - b);
-  return (values[Math.floor((values.length - 1) / 2)] + values[Math.floor(values.length / 2)]) / 2;
-}
-
-$("setBaseline").addEventListener("click", () => {
-  const points = eligibleBaseline();
-  if (!points.length) return;
-  trial.baseline = {
-    covered: median(points.map((p) => p.cond[0].mv)),
-    reference: median(points.map((p) => p.cond[1].mv)),
-  };
-  trial.exceededSince = {};
-  render();
-});
-
-$("trialThresholds").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const fields = event.currentTarget.elements;
-  trial.thresholds = {
-    voltage: fields.voltage.valueAsNumber,
-    temperature: fields.temperature.valueAsNumber,
-    pressure: fields.pressure.valueAsNumber,
-  };
-  trial.exceededSince = {};
-  render();
-});
-
-$("exportTrial").addEventListener("click", () => {
-  const rows = [[
-    "uptime_s", "covered_mv", "reference_mv", "covered_temp_c", "reference_temp_c",
-    "pressure_pct", "fsr_mv", "fsr_raw", "covered_baseline_mv", "reference_baseline_mv",
-    "delta_covered_mv", "delta_reference_mv", "localized_delta_mv", "delta_temp_c",
-    "localized_threshold_mv", "temperature_difference_threshold_c", "pressure_threshold_pct", "conditions",
-  ]];
-  for (const p of trial.records) {
-    const { values, baseline, thresholds, status } = p.trial;
-    rows.push([
-      p.t, p.cond[0].mv, p.cond[1].mv, ...p.temp, p.fsr.pct, p.fsr.mv, p.fsr.raw,
-      baseline?.covered, baseline?.reference, values.covered, values.reference,
-      values.localized, values.temperature, thresholds?.voltage, thresholds?.temperature,
-      thresholds?.pressure, status.level,
-    ]);
-  }
-  const csv = rows.map((row) => row.join(",")).join("\r\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "sensor-bench-trial.csv";
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
-
-let excitationPending = false;
-let excitationRequest = 0;
-
-function showExcitation(data) {
-  $("excStatus").textContent = data
-    ? `${data.enabled ? "On" : "Off"} · ${data.hz} Hz${data.autoProbe ? "" : " · manual probe selection"}`
-    : "State unavailable";
-  $("excOn").disabled = excitationPending || !data || data.enabled;
-  $("excOff").disabled = excitationPending || Boolean(data && !data.enabled);
-}
-
-async function refreshExcitation() {
-  if (excitationPending) return;
-  const request = ++excitationRequest;
-  const data = await getJson("/api/excitation").catch(() => null);
-  if (request === excitationRequest) showExcitation(data);
-}
-
-async function setExcitation(mode) {
-  if (excitationPending) return;
-  excitationPending = true;
-  ++excitationRequest;
-  $("excOn").disabled = true;
-  $("excOff").disabled = true;
-  $("excError").textContent = "";
-  let data = null;
   try {
-    data = await getJson("/api/excitation", { method: "PUT", body: mode });
+    const started = performance.now();
+    if (lastPoll && started-lastPoll>2500) offline("Browser monitoring was interrupted");
+    lastPoll=started;
+    if (!info.transport) info=await get("/api/info");
+    const latest=await get("/api/latest");
+    const key=`${latest.boot}/${latest.connection??""}`;
+    if (key!==deviceKey) {
+      offline("Device connection changed");
+      if (deviceKey || info.transport==="usb") info=await get("/api/info");
+      deviceKey=key;
+      lastNew=0;
+    }
+    if (!a.last || key!==`${a.last.boot}/${a.last.connection??""}` || latest.t>a.last.t) lastNew=performance.now();
+    if (performance.now()-lastNew>2500) throw new Error("Device timestamps stopped advancing");
+    const after=online && a.last ? a.last.t : latest.t-0.001;
+    const snapshots=await get(`/api/history?after=${after}`);
+    const fast=await get(`/api/fast?after=${fastCursor}`);
+    const selected=snapshots.filter(s=>s.boot===latest.boot && s.connection===latest.connection && s.t<=latest.t);
+    if (!selected.some(s=>s.t===latest.t)) selected.push(latest);
+    a.source=info;
+    let i=0;
+    for (const s of selected) {
+      // The exact control change or failure can occur between snapshots.
+      if (snapshotIdentity(s)!==a.identity || quality(s) ||
+          (a.last && s.t-a.last.t>C.snapshotGap)) {
+        a.context=[];
+        a.loading=null;
+      }
+      while (i<fast.length && fast[i][1]<=s.t) {
+        if (fastWarm || fast[i][1]>=s.t-0.5) a.acceptForce(fast[i]);
+        fastCursor=fast[i++][0];
+      }
+      a.accept(s);
+    }
+    fastWarm=true;
+    online=true;
   } catch (error) {
-    $("excError").textContent = `Could not confirm excitation ${mode}. ${error.message}`;
+    offline(error.message);
+  }
+  render();
+  setTimeout(poll,450);
+}
+
+async function control(path,method,body) {
+  if (busy) return;
+  busy=true;render();
+  try {
+    await get(path,{method,body});
+    a.interrupt("Device settings changed");
+    $("actionStatus").textContent=path.includes("tare")?"FSR tared · set a new baseline":"Excitation updated";
+  } catch(e) {
+    $("actionStatus").textContent=e.message;
   } finally {
-    excitationPending = false;
-    showExcitation(data);
+    busy=false;render();
   }
 }
 
-$("excOn").addEventListener("click", () => setExcitation("on"));
-$("excOff").addEventListener("click", () => setExcitation("off"));
+$("excOn").onclick=()=>control("/api/excitation","PUT","on");
+$("excOff").onclick=()=>control("/api/excitation","PUT","off");
+$("tare").onclick=()=>control("/api/fsr/tare","POST");
+$("setBaseline").onclick=()=>{$("actionStatus").textContent=a.setBaseline();render();};
+$("startRest").onclick=()=>{$("actionStatus").textContent=a.startRecovery();render();};
+$("endRest").onclick=()=>{a.endRecovery();$("actionStatus").textContent="Recovery annotation ended";render();};
+$("pause").onclick=()=>{
+  frozen=frozen?null:{rows:a.rows.filter(r=>r.p.boot===a.last?.boot &&
+    r.p.connection===a.last?.connection),time:a.last?.t??0};
+  $("pause").setAttribute("aria-pressed",!!frozen);
+  $("pause").textContent=frozen?"Resume raw plots":"Pause raw plots";
+  render();
+};
+for (const button of document.querySelectorAll("[data-window]")) button.onclick=()=>{
+  rawWindow=Number(button.dataset.window);
+  for (const el of document.querySelectorAll("[data-window]")) el.setAttribute("aria-pressed",el===button);
+  render();
+};
 
-document.querySelectorAll("[data-window]").forEach((btn) =>
-  btn.addEventListener("click", () => {
-    state.windowS = Number(btn.dataset.window);
-    document.querySelectorAll("[data-window]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
-    drawTempChart();
-  })
-);
+for (const [id,label,read,unit] of [
+  ["temperature","temperatureReadout",p=>p.temp,"°C"],
+  ["rawProbes","probeReadout",p=>p.cond.map(q=>q.mv),"mV"]
+]) {
+  const plot=$(id);
+  plot.addEventListener("pointermove",event=>{
+    const x=event.clientX-plot.getBoundingClientRect().left;
+    const fraction=Math.max(0,Math.min(1,(x-47)/(plot.clientWidth-61)));
+    const end=frozen?.time??a.last?.t??0;
+    const at=end-(1-fraction)*rawWindow;
+    const rows=(frozen?.rows??a.rows).filter(r=>r.t>=end-rawWindow &&
+      (frozen || (r.p.boot===a.last?.boot && r.p.connection===a.last?.connection)));
+    const nearest=rows.reduce((best,r)=>!best || Math.abs(r.t-at)<Math.abs(best.t-at)?r:best,null);
+    if (nearest && Math.abs(nearest.t-at)<C.snapshotGap) {
+      const [covered,reference]=read(nearest.p);
+      $(label).textContent=`${sec(nearest.t)} device time · covered ${fmt(covered,2)} ${unit} · reference ${fmt(reference,2)} ${unit}`;
+    } else $(label).textContent="No observation at pointer";
+  });
+  plot.addEventListener("pointerleave",()=>{$(label).textContent="Covered solid · reference dashed";});
+}
 
-$("pauseBtn").addEventListener("click", () => {
-  state.paused = !state.paused;
-  $("pauseBtn").setAttribute("aria-pressed", String(state.paused));
-  $("pauseLabel").textContent = state.paused ? "Resume" : "Pause";
-  $("pauseIcon").innerHTML = state.paused
-    ? '<path d="M7 5l12 7-12 7z"/>'
-    : '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>';
-  updateStatus();
-  if (!state.paused) drawTempChart();
-});
+function exportRows() {
+  const cols=["kind","device_time_s","transport","simulated","device","threshold_version","thresholds",
+    "baseline_id","baseline","boot","exc_revision","tare_revision","exc_enabled","exc_hz",
+    "covered_mv","reference_mv","covered_s","reference_s","probe_saturation","covered_c","reference_c",
+    "covered_temp_s","reference_temp_s","fsr_pct","fsr_mv","fsr_raw","fsr_s","fsr_saturation",
+    "covered_delta_mv","reference_delta_mv","moisture_delta_mv","heat_delta_c","loading_delta_pp",
+    "covered_delta_c","reason","gap","flags","valid_s","wet_s","heat_s","load_s","wet_load_s","wet_heat_s",
+    "exposure_index_s","forecast","recovery","cycle_peak_pct","cycle_duration_s","cycle_wet","fast_seq",
+    "fast_gap_s","fast_missing_slots","exposure_paused","connection_generation","warning_active_seconds","observed_s"];
+  const rows=a.records.concat(a.force.map(q=>({kind:"fast diagnostic",t:q.t,force:q})),
+    [{kind:"session totals",t:a.last?.t,...a.totals()}]);
+  return [cols.join(","),...rows.map(r=>{
+    const p=r.p,f=r.force,source=r.source??info;
+    return [r.kind,r.t,source.transport,source.simulated,source.name,C.version,C,r.baseline?.id,r.baseline,
+      p?.boot,p?.excRev,p?.tareRev,p?.enabled,p?.hz,p?.cond[0].mv,p?.cond[1].mv,p?.cond[0].t,p?.cond[1].t,
+      p?.cond.map(q=>q.sat),p?.temp[0],p?.temp[1],p?.tempT[0],p?.tempT[1],p?.fsr.pct??f?.pct,
+      p?.fsr.mv??f?.mv??r.mv,p?.fsr.raw??f?.raw??r.raw,p?.fsr.t??f?.t,p?.fsr.sat,r.dc,r.dr,r.M,r.H,r.L,
+      r.tcChange,r.reason,r.gap??f?.gap,r.flags,r.valid,r.wet,r.heat,r.load,r.wetLoad,r.wetHeat,r.D,
+      r.predictions,r.recovery,r.peak,r.duration,r.kind==="cycle"?(r.wet??"unknown"):null,r.seq??f?.seq,
+      f?.dt,f?.missing,r.exposurePaused,p?.connection,r.flags&&Object.fromEntries(
+        Object.entries(r.flags).filter(([,flag])=>flag.active).map(([key,flag])=>[key,r.t-flag.since])
+      ),r.observed].map(csvCell).join(",");
+  })].join("\r\n");
+}
 
-$("tareBtn").addEventListener("click", async () => {
-  const btn = $("tareBtn");
-  btn.disabled = true;
-  try {
-    const r = await fetch("/api/fsr/tare", { method: "POST" });
-    const body = await r.json().catch(() => ({}));
-    if (!r.ok) alert(body.error || `Tare failed (HTTP ${r.status}).`);
-  } catch { alert("Tare failed: device not reachable."); }
-  finally { btn.disabled = false; }
-});
-
-const chart = $("tempChart");
-chart.addEventListener("pointermove", (e) => {
-  state.hoverX = e.clientX - chart.getBoundingClientRect().left;
-  drawTempChart();
-});
-chart.addEventListener("pointerleave", () => { state.hoverX = null; drawTempChart(); });
-
-window.addEventListener("resize", () => render());
-
-// ---------------------------------------------------------------- boot
-(async function boot() {
-  try {
-    const info = await getJson("/api/info");
-    state.periodMs = Math.max(100, info.periodMs || 500);
-    $("deviceName").textContent = info.name;
-    $("simBadge").hidden = !info.simulated;
-    if (info.simulated) $("simBadge").textContent = `Simulated: ${info.simulated}`;
-    $("period").textContent = `${state.periodMs} ms`;
-  } catch {}
-  try {
-    for (const p of await getJson("/api/history")) addSample(p);
-    render();
-  } catch {}
-  poll();
-})();
+$("export").onclick=()=>{
+  const url=URL.createObjectURL(new Blob([exportRows()],{type:"text/csv;charset=utf-8"}));
+  const link=document.createElement("a");link.href=url;link.download="prosthetic-session.csv";link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+$("thresholds").textContent=`Version ${C.version} · moisture +${C.wet}/${C.lower} mV · heat +${C.heat} °C · loading +${C.load}/${C.unload} pp · ${C.persist} s persistence · release below ${C.releaseRatio*100}% for ${C.release} s. Baseline uses ${C.baselineWindow} s, at least ${C.pairs} independent pairs and robust noise below one third of each threshold. Forecasts warm up for ${C.minSpan} s with at least ${C.minPoints} paired points. The qualified fit uses the latest ${C.forecastWindow} s, requires ${C.minPoints} pairs across at least ${C.fitMinSpan} s, and uses R² ≥ ${C.minR2} and a ${C.horizon} s crossing horizon. Above-threshold trend projections span ${C.aboveHorizon} s. Quick previews span ${C.previewHorizon} s and fit the same recent window. Local cycle trigger and release are +${C.cycleTrigger} and +${C.cycleRelease} pp above the rolling floor. Half-recovery requires a ${C.halfHold} s hold.`;
+window.addEventListener("resize",render);
+render();
+poll();
 </script>
 </body>
 </html>

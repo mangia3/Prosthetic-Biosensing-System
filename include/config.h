@@ -121,7 +121,7 @@ inline NtcParams ntcParams() {
 inline FsrParams fsrParams() {
   FsrParams p;
   p.zeroMv      = 0.0f;     // overwritten by the "Tare" button
-  p.fullScaleMv = 3100.0f;  // "100 %" pressure; hard presses on our FSR reach ~3.1 V
+  p.fullScaleMv = 3100.0f;  // "100 %" normalized FSR signal; hard presses on our FSR reach ~3.1 V
   p.smoothing   = 0.3f;     // 0 = no smoothing, closer to 1 = heavier smoothing
   // Press levels (raw 12-bit counts), same thresholds as the original FSR test sketch.
   p.lightFromRaw  = 50;

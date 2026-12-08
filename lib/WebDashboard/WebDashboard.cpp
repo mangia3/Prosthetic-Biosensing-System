@@ -29,17 +29,17 @@ void WebDashboard::begin(const char* indexHtml, LatestFn latest, const ReadingHi
 void WebDashboard::handleInfo() {
   char buf[224];
   snprintf(buf, sizeof buf,
-           "{\"name\":\"%s\",\"simulated\":\"%s\",\"periodMs\":%lu,\"historyLen\":%u}",
+           "{\"name\":\"%s\",\"simulated\":\"%s\",\"periodMs\":%lu,\"historyLen\":%u,\"transport\":\"wifi\"}",
            name_, simulated_, (unsigned long)periodMs_,
            history_ ? (unsigned)history_->capacity() : 0u);
   server_.send(200, JSON, buf);
 }
 
 void WebDashboard::handleLatest() {
-  char buf[256];
-  toJson(latest_(), buf, sizeof buf);
+  char buf[READING_JSON_SIZE];
   server_.sendHeader("Cache-Control", "no-store");
-  server_.send(200, JSON, buf);
+  if (toJson(latest_(), buf, sizeof buf)) server_.send(200, JSON, buf);
+  else server_.send(500, JSON, "{\"error\":\"Snapshot exceeds JSON buffer.\"}");
 }
 
 // Streams the history in chunks so it never needs one big allocation.
@@ -51,15 +51,20 @@ void WebDashboard::handleHistory() {
   static char chunk[1536];
   size_t used = 0;
   chunk[used++] = '[';
+  const double after = server_.hasArg("after") ? server_.arg("after").toDouble() : -1;
+  bool first = true;
   const size_t n = history_ ? history_->size() : 0;
   for (size_t i = 0; i < n; ++i) {
-    char item[256];
+    if (history_->at(i).timestampMs / 1000.0 <= after) continue;
+    char item[READING_JSON_SIZE];
     size_t len = toJson(history_->at(i), item, sizeof item);
+    if (!len) continue;
     if (used + len + 2 > sizeof chunk) {  // flush before it overflows
       server_.sendContent(chunk, used);
       used = 0;
     }
-    if (i) chunk[used++] = ',';
+    if (!first) chunk[used++] = ',';
+    first = false;
     memcpy(chunk + used, item, len);
     used += len;
   }

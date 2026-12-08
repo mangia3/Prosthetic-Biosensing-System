@@ -1,21 +1,21 @@
-# ESP32-C6 Sensor Dashboard
+# ESP32-C6 Prosthetic Microclimate Monitor
 
-Starter firmware for an ESP32-C6 that reads:
+The ESP32-C6 serves a white, offline-capable dashboard for:
 
 - **2 TMP117 temperature sensors**, shown as a live line chart
-- **1 FSR**, shown as relative pressure (0–100 %) with a tare button
+- **1 FSR**, shown as contact force response (normalized voltage, 0–100%) with a tare button
 - **2 probe paths**, shown as measured ADS1115 envelope voltage minus Vmid in mV
 
 It serves all of this as a web dashboard straight from the board. The page has no
 external dependencies, so it works even when the board is its own Wi-Fi access point.
 
 For a bench test, leave skin electrodes disconnected and install resistor loads.
-Connect CD74HC4052 S0 to GPIO20. Use **Excitation → On** on the dashboard,
+Connect CD74HC4052 S0 to GPIO20. Use **Enable excitation** on the dashboard,
 or `exc on` over serial. The startup frequency is 2 kHz and excitation starts off.
 In automatic
 mode the firmware alternates covered and reference paths, waits for the envelope
 to settle, and reads A0 minus A3. The probe tiles are blank while excitation is off.
-Conductance in µS requires calibration.
+The electrode envelope is moisture-sensitive and remains an uncalibrated voltage. The FSR signal represents normalized voltage. See [SOURCES.md](SOURCES.md) for scientific rationale, experimental thresholds, and measurement limitations.
 
 ## Quick start
 
@@ -35,13 +35,95 @@ Conductance in µS requires calibration.
 > Georgia Tech's eduroam/GTother need enterprise or device-registration login,
 > which this starter doesn't do. Use a phone hotspot or the board's AP mode.
 
+## Local USB development
+
+Your laptop can stay on its regular internet connection. Connect the ESP32-C6
+using the board's **native USB** connector, then close PlatformIO Serial Monitor
+or any program holding that port. Flash the current firmware once. The normal
+firmware supports USB alongside Wi-Fi. To skip Wi-Fi startup and leave the
+board radio off, use the optional USB-only build:
+
+```sh
+pio run -e esp32-c6-usb -t upload
+```
+
+Install the bridge dependency, identify the port, and launch the server:
+
+```powershell
+py -m pip install -r tools/requirements.txt
+py tools/usb_server.py --list
+py tools/usb_server.py --port COM3
+```
+
+On macOS or Linux use `python3` and the port shown by `--list`, such as
+`/dev/cu.usbmodem…` or `/dev/ttyACM0`. Open **http://localhost:8000/**.
+Use `--http-port 8001` if 8000 is already in use. The bridge reconnects to the
+selected port after unplugging. If the OS assigns a different port, restart the
+bridge with the new name. To restore wireless service from a USB-only build, flash
+`pio run -e esp32-c6-devkitc-1 -t upload`.
+
+The bridge requests newline-delimited JSON. Each telemetry frame contains the
+same slow sensor snapshot as Wi-Fi, a sequenced batch of actual fast FSR readings
+and the firmware simulation status. The normal text CLI still works when using
+a serial terminal. USB **Enable excitation**, **Disable excitation**, and
+**Tare FSR** send commands to the board and wait for firmware acknowledgment.
+Startup reset, frequency bounds, missing-ADC checks and stop-on-read-failure
+behavior remain on the device.
+
+## Dashboard workflow
+
+1. Tare the unloaded FSR if needed. With excitation enabled, place both probes
+   and hold a stable, fitted reference for 15 seconds. Select **Set baseline**
+   when enough independent pairs have arrived. Use stable test material for
+   bench work.
+2. Compare electrode, temperature and relative loading trends. Persistent upper
+   deviations can trigger caution or a combined warning. Lower response and
+   unloading have separate advisories. Inspect absolute readings for rising
+   signals at both sites. Thresholds are experimental and contact needs operator
+   verification.
+3. Forecasts start after one minute of valid readings and at least seven
+   independent pairs. Both forecast lines fit the last 20 seconds of paired
+   readings. A quick 10-second projection uses that slope
+   when the longer fit is unavailable, including during flat or falling
+   conditions. A valid fit above threshold projects the next 30 seconds. Inspect
+   local loading cycles and the cumulative
+   exposure panel. The force strip uses a separate 50 Hz target acquisition task.
+   The task takes no I²C or SPI locks. The dashboard reports sample coverage,
+   timing error and gaps. Cycles use a recent local floor with hysteresis and
+   flag unknown moisture when synchronized evidence is missing. Exposure uses a
+   conservative left-endpoint hold over valid ~2 Hz snapshot intervals, with
+   moisture held only while fresh. The index has units of index·s.
+4. Use **Mark recovery** and **End recovery** to annotate rest. The dashboard
+   reports signed recovery and an observed half-return after a sustained
+   crossing. The short forecast continues during marked recovery. Exposure
+   integration pauses until recovery ends.
+5. Export CSV before closing or reloading. Browser analysis requires a live
+   open session. A disconnect or sensor/configuration discontinuity ends the
+   baseline segment. A new baseline starts separate totals while retaining
+   previous records. The export includes baseline/config metadata, raw sensor
+   times, flags, forecasts, exposure, recovery, cycle events and the latest
+   available short fast diagnostic trace. Browser storage is bounded at 36,000
+   records and 1,200 fast points. The UI reports aged-out session records.
+
+The header distinguishes **Live USB**, **Live Wi-Fi** and **Simulation running**.
+Any simulated inputs enabled in firmware also produce a persistent simulation
+banner. Wi-Fi, USB and mock mode serve the same self-contained page.
+The shared API keeps `/api/info`, `/api/latest`, `/api/history`, `/api/excitation`
+(GET/PUT), and `/api/fsr/tare` (POST). `/api/history?after=<device seconds>`
+returns newer snapshots. `/api/fast?after=<sequence>` returns newer fast points
+as `[sequence, device seconds, FSR %, filtered mV, ADC count]`.
+
 ### Work on the UI without the board
 
 ```sh
-python3 tools/mock_server.py   # http://localhost:8000
+python tools/mock_server.py
 ```
-This serves `web/index.html` with a fake API that has the same shape as the firmware's.
-Edit, refresh, repeat. Rebuild the firmware when you're done (the page is compiled in).
+
+Open **http://localhost:8000/**, enable simulated excitation, and wait for a
+stable baseline. The default fixture then ramps moisture and heat, applies
+periodic loading and returns toward baseline. Select `--profile wet`, `heat`,
+`common`, or `faults` to isolate behaviors. The faults fixture injects clipping
+and missing/stale signals. Rebuild the firmware to embed page changes.
 
 ## Default wiring
 
@@ -121,9 +203,7 @@ Only one program can use the port at a time. Close other monitors first
 | `fsrlog on` / `fsrlog off` | Print the FSR reading every sample (off by default so it doesn't bury replies) |
 
 Every command is echoed back as `> command` so logs show what was typed.
-More commands (`read`, `probe`, `cal`, `stream`, ...) arrive with later
-milestones; see `CLAUDE.md` for the full plan. It's the only
-file that knows about this board's wiring.
+The USB bridge uses a separate machine protocol on the same port.
 
 ## PC unit tests
 
@@ -132,20 +212,34 @@ The measurement math (`lib/Measure`: conductance, calibration fit, baseline,
 
 ```sh
 pio test -e native
+node --test test/dashboard.test.cjs
+python -m unittest discover -s test -p '*_test.py'
+pio run -e esp32-c6-devkitc-1 -e esp32-c6-usb
 ```
 
-`pio run` still builds only the board firmware.
+The Python test uses a reconnectable serial fixture and requires
+`tools/requirements.txt`. The native test needs a host GCC toolchain.
+
+For bench acceptance, use known test loads and manually count periodic presses.
+Confirm normal boot and excitation off, Wi-Fi station/AP and USB data parity,
+tare/refusal and CLI behavior, and unplug/replug with fresh baseline capture.
+Measure actual force sampling rate and gaps while the ADS1115 mux is running.
+Collect stable baseline noise; compare covered-only vs both-site dampening and
+mild heat; then compare identical dry/damp loading, a slow ramp and marked
+recovery. Capture real held-out traces to measure forecast accuracy and coverage.
+The fixture results establish software behavior only.
 
 ## Code layout
 
 ```
 include/config.h          pins, timing, calibration, network (edit me)
 include/secrets.h         Wi-Fi credentials (git-ignored; copy from secrets.example.h)
-src/main.cpp              creates the objects, wires them together, main loop  <- your code goes here
+src/main.cpp              sensor acquisition, fast force task, USB telemetry and Wi-Fi controls
 src/cli.cpp               serial command line (help, freq, exc, status, fsrlog)
 src/simulation.cpp        fake signals for SIMULATE_SENSORS
 web/index.html            dashboard page (HTML/CSS/JS, embedded into flash at build time)
-tools/mock_server.py      run the dashboard on your laptop with fake data
+tools/mock_server.py      run the dashboard on your laptop with simulated data
+tools/usb_server.py       bridge native USB serial to localhost
 
 lib/Sensors/              hardware-facing code, no web or Wi-Fi dependencies
   AnalogIn                averaged + calibrated ADC reads, simulator hook

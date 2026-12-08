@@ -26,8 +26,9 @@ struct FsrParams {
 };
 
 struct FsrReading {
+  float inputMv;     // averaged pin voltage before filtering
   float millivolts;  // smoothed pin voltage
-  float percent;     // relative pressure, 0-100
+  float percent;     // normalized FSR signal, 0-100
   int raw;           // averaged ADC counts (unsmoothed)
   FsrLevel level;    // from raw thresholds
 };

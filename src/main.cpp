@@ -4,6 +4,8 @@
 // This file only creates the objects and connects them, so this is where you
 // add your own logic.
 #include <Arduino.h>
+#include <esp_timer.h>
+#include <esp_random.h>
 
 #include <AD9833.h>
 #include <ADS1115.h>
@@ -65,13 +67,183 @@ SensorReadings latest;
 ReadingHistory history(cfg::HISTORY_SAMPLES);
 WebDashboard dashboard(80);
 
-static void sendExcitationState() {
-  char json[96];
-  snprintf(json, sizeof json, "{\"enabled\":%s,\"hz\":%lu,\"autoProbe\":%s}",
+static void excitationJson(char* json, size_t size) {
+  snprintf(json, size, "{\"enabled\":%s,\"hz\":%lu,\"autoProbe\":%s}",
            dds.running() ? "true" : "false", (unsigned long)dds.frequency(),
            cli::autoProbeEnabled() ? "true" : "false");
+}
+
+#ifndef DASHBOARD_USB_ONLY
+static void sendExcitationState() {
+  char json[96];
+  excitationJson(json, sizeof json);
   dashboard.server().sendHeader("Cache-Control", "no-store");
   dashboard.server().send(200, "application/json", json);
+}
+
+#endif
+
+static uint64_t nowMs() { return esp_timer_get_time() / 1000; }
+static uint32_t bootId, tareRevision;
+static uint64_t probeMs[2];
+static bool probeSaturated[2];
+static uint64_t usbUntilMs;
+static SemaphoreHandle_t forceMutex;
+
+struct ForcePoint {
+  uint64_t ms;
+  float pct, mv;
+  int raw;
+};
+
+constexpr size_t FORCE_CAPACITY = 1200;  // 24 s at 50 Hz [R6, R12]
+static ForcePoint forceRing[FORCE_CAPACITY];
+static uint32_t forceSeq = 0;
+static FsrReading fastReading{};
+static float slowMv = NAN;
+static uint64_t fastMs;
+
+static void acquireForce(void*) {
+  for (;;) {
+    const TickType_t start = xTaskGetTickCount();
+    xSemaphoreTake(forceMutex, portMAX_DELAY);
+    fastReading = fsr.read();
+    fastMs = nowMs();
+    forceRing[forceSeq % FORCE_CAPACITY] = {
+      fastMs, fastReading.percent, fastReading.millivolts, fastReading.raw
+    };
+    ++forceSeq;
+    xSemaphoreGive(forceMutex);
+    // Skip missed slots rather than manufacturing evenly spaced samples.
+    const TickType_t spent = xTaskGetTickCount() - start;
+    const TickType_t period = pdMS_TO_TICKS(20);
+    vTaskDelay(spent < period ? period - spent : 1);
+  }
+}
+
+static bool tareForce() {
+  xSemaphoreTake(forceMutex, portMAX_DELAY);
+  const bool ok = fsr.tare();
+  if (ok) {
+    ++tareRevision;
+    slowMv = fsr.params().zeroMv;
+    fastMs = 0;
+  }
+  const float zero = fsr.params().zeroMv;
+  xSemaphoreGive(forceMutex);
+  Serial.printf("[fsr] tare %s (zero = %.0f mV)\n", ok ? "set" : "REJECTED, sensor pressed", zero);
+  return ok;
+}
+
+static bool setExcitation(const String& mode) {
+  if (mode == "on" && !adc.present()) return false;
+  cli::setExcitation(mode == "on");
+  return true;
+}
+
+// Array rows are [sequence, seconds, normalized signal, filtered mV, ADC counts].
+static void appendForceRow(String& out, const ForcePoint& p, uint32_t seq, const char* separator) {
+  char row[100];
+  snprintf(row, sizeof row, "%s[%u,%.3f,%.2f,%.1f,%d]", separator, static_cast<unsigned>(seq),
+           p.ms / 1000.0, p.pct, p.mv, p.raw);
+  out += row;
+}
+
+static uint32_t forceEnd() {
+  xSemaphoreTake(forceMutex, portMAX_DELAY);
+  const uint32_t end = forceSeq;
+  xSemaphoreGive(forceMutex);
+  return end;
+}
+
+static bool copyForce(ForcePoint* points, uint32_t cursor, uint32_t count) {
+  xSemaphoreTake(forceMutex, portMAX_DELAY);
+  const bool retained = forceSeq - cursor <= FORCE_CAPACITY;
+  if (retained) {
+    for (uint32_t i = 0; i < count; ++i) points[i] = forceRing[(cursor + i) % FORCE_CAPACITY];
+  }
+  xSemaphoreGive(forceMutex);
+  return retained;
+}
+
+#ifndef DASHBOARD_USB_ONLY
+static void sendForce(uint32_t cursor) {
+  const uint32_t end = forceEnd();
+  const uint32_t available = min(end, static_cast<uint32_t>(FORCE_CAPACITY));
+  if (cursor > end || end - cursor > available) cursor = end - available;
+  const char* separator = "";
+  dashboard.server().sendContent("[");
+  while (cursor < end) {
+    ForcePoint batch[32];
+    const uint32_t count = min(end - cursor, uint32_t(32));
+    if (!copyForce(batch, cursor, count)) break;
+    String chunk;
+    chunk.reserve(1536);
+    for (uint32_t i = 0; i < count; ++i) {
+      appendForceRow(chunk, batch[i], cursor + i + 1, separator);
+      separator = ",";
+    }
+    dashboard.server().sendContent(chunk);
+    cursor += count;
+  }
+  dashboard.server().sendContent("]");
+  dashboard.server().sendContent("");
+}
+#endif
+
+static uint32_t usbCursor;
+
+static void sendUsbSample() {
+  const uint32_t end = forceEnd();
+  ForcePoint batch[64];
+  const uint32_t count = min(end - usbCursor, uint32_t(64));
+  const uint32_t start = end - count;
+  if (!copyForce(batch, start, count)) return;
+  char json[READING_JSON_SIZE];
+  if (!toJson(latest, json, sizeof json)) return;
+  String packet;
+  if (!packet.reserve(3800)) return;
+  packet = "\n{\"sample\":";
+  packet += json;
+  packet += ",\"simulated\":\"";
+  packet += simulatedSensorList();
+  packet += "\",\"fast\":[";
+  uint32_t sent = start;
+  for (uint32_t i = 0; i < count && batch[i].ms <= latest.timestampMs; ++i) {
+    appendForceRow(packet, batch[i], start + i + 1, i ? "," : "");
+    sent = start + i + 1;
+  }
+  packet += "]}\n";
+  // Let acquisition and HTTP continue when the host stops draining CDC.
+  if (Serial.availableForWrite() >= static_cast<int>(packet.length()) &&
+      Serial.print(packet) == packet.length()) usbCursor = sent;
+}
+
+static bool usbCommand(const char* line, Stream& out) {
+  if (strcmp(line, "@stream") == 0) {
+    usbCursor = forceEnd();
+    usbUntilMs = nowMs() + 5000;
+    return true;
+  }
+  if (strcmp(line, "@keepalive") == 0) {
+    if (usbUntilMs) usbUntilMs = nowMs() + 5000;
+    return true;
+  }
+  unsigned id;
+  char verb[16];
+  if (sscanf(line, "@api %u %15s", &id, verb) != 2) return false;
+  if (strcmp(verb, "tare") == 0) {
+    const bool ok = tareForce();
+    out.printf("{\"reply\":%u,\"code\":%d,\"data\":%s}\n", id, ok ? 200 : 409,
+               ok ? "{\"ok\":true}" : "{\"error\":\"Release the sensor before taring.\"}");
+  } else if (strcmp(verb, "on") == 0 || strcmp(verb, "off") == 0) {
+    const bool ok = setExcitation(verb);
+    char state[96];
+    excitationJson(state, sizeof state);
+    out.printf("{\"reply\":%u,\"code\":%d,\"data\":%s}\n", id, ok ? 200 : 409,
+               ok ? state : "{\"error\":\"ADS1115 missing. Check I2C and restart.\"}");
+  }
+  return true;
 }
 
 static void sampleEnvelope() {
@@ -85,6 +257,8 @@ static void sampleEnvelope() {
   if (!enabled || revision != currentRevision) {
     latest.conductanceMillivolts[0] = NAN;
     latest.conductanceMillivolts[1] = NAN;
+    probeMs[0] = probeMs[1] = 0;
+    probeSaturated[0] = probeSaturated[1] = false;
     settling = false;
     channel = 0;
     revision = currentRevision;
@@ -111,23 +285,46 @@ static void sampleEnvelope() {
 
   latest.conductanceMillivolts[channel] = envelope.saturated || vmid.saturated
       ? NAN : 1000.0f * (envelope.volts - vmid.volts);
+  probeMs[channel] = nowMs();
+  probeSaturated[channel] = envelope.saturated || vmid.saturated;
   channel = 1 - channel;
   settling = false;
 }
 
 SensorReadings sampleSensors() {
   SensorReadings r;
-  r.timestampMs = millis();
-  for (int i = 0; i < 2; ++i) r.temperatureC[i] = temps[i]->readCelsius();
-
-  const FsrReading f = fsr.read();
-  r.fsrPercent = f.percent;
-  r.fsrMillivolts = f.millivolts;
-  r.fsrRaw = f.raw;
-  r.fsrLevel = toString(f.level);
+  if (!cfg::USE_TMP117) xSemaphoreTake(forceMutex, portMAX_DELAY);
+  for (int i = 0; i < 2; ++i) {
+    r.temperatureC[i] = temps[i]->readCelsius();
+    r.tempMs[i] = nowMs();
+  }
+  if (!cfg::USE_TMP117) xSemaphoreGive(forceMutex);
+  xSemaphoreTake(forceMutex, portMAX_DELAY);
+  if (fastMs) {
+    const auto& p = fsr.params();
+    // Preserve the original 2 Hz filter response for dashboard snapshots.
+    slowMv = isnan(slowMv) ? fastReading.inputMv
+                            : p.smoothing * slowMv + (1 - p.smoothing) * fastReading.inputMv;
+    r.fsrPercent = constrain(100 * (slowMv - p.zeroMv) / (p.fullScaleMv - p.zeroMv), 0.0f, 100.0f);
+    r.fsrMillivolts = slowMv;
+    r.fsrRaw = fastReading.raw;
+    r.fsrLevel = toString(fastReading.level);
+    r.forceMs = fastMs;
+    r.forceSaturated = fastReading.raw >= 4095;
+  }
+  xSemaphoreGive(forceMutex);
+  r.timestampMs = nowMs();
+  r.boot = bootId;
+  r.tareRevision = tareRevision;
+  r.excitationRevision = cli::excitationRevision();
+  r.enabled = dds.running();
+  r.autoProbe = cli::autoProbeEnabled();
+  r.hz = dds.frequency();
 
   for (int i = 0; i < 2; ++i) {
     r.conductanceMillivolts[i] = latest.conductanceMillivolts[i];
+    r.probeMs[i] = probeMs[i];
+    r.saturated[i] = probeSaturated[i];
   }
   return r;
 }
@@ -138,6 +335,9 @@ void setup() {
   dds.begin();
   dds.setFrequency(cfg::EXC_DEFAULT_HZ);  // stored only; output stays off
 
+#if ARDUINO_USB_MODE && ARDUINO_USB_CDC_ON_BOOT
+  Serial.setTxBufferSize(4096);
+#endif
   Serial.begin(115200);
   delay(200);
   Serial.println("\n[boot] ESP32-C6 sensor dashboard");
@@ -173,6 +373,13 @@ void setup() {
   }
   if (!cfg::USE_TMP117) for (auto* t : temps) t->begin();  // TMP117s were started above
 
+  bootId = esp_random();
+  forceMutex = xSemaphoreCreateMutex();
+  configASSERT(forceMutex);
+  const BaseType_t forceStarted = xTaskCreate(acquireForce, "fsr", 4096, nullptr, 2, nullptr);
+  if (forceStarted != pdPASS) Serial.println("[fsr] acquisition task failed");
+
+#ifndef DASHBOARD_USB_ONLY
   wifisetup::Config wc;
   wc.ssid = WIFI_SSID;
   wc.password = WIFI_PASSWORD;
@@ -183,11 +390,14 @@ void setup() {
   const wifisetup::Status ws = wifisetup::begin(wc);
 
   dashboard.setInfo("ESP32-C6 Sensors", simulated, cfg::SAMPLE_PERIOD_MS);
-  dashboard.onTare([] {
-    const bool ok = fsr.tare();
-    Serial.printf("[fsr] tare %s (zero = %.0f mV)\n", ok ? "set" : "REJECTED, sensor pressed",
-                  fsr.params().zeroMv);
-    return ok;
+  dashboard.onTare(tareForce);
+  dashboard.server().on("/api/fast", HTTP_GET, [] {
+    auto& server = dashboard.server();
+    uint32_t cursor = strtoul(server.arg("after").c_str(), nullptr, 10);
+    server.sendHeader("Cache-Control", "no-store");
+    server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+    server.send(200, "application/json", "");
+    sendForce(cursor);
   });
   dashboard.server().on("/api/excitation", HTTP_GET, sendExcitationState);
   dashboard.server().on("/api/excitation", HTTP_PUT, [] {
@@ -197,23 +407,25 @@ void setup() {
       server.send(400, "application/json", "{\"error\":\"Expected on or off.\"}");
       return;
     }
-    if (mode == "on" && !adc.present()) {
+    if (!setExcitation(mode)) {
       server.send(409, "application/json", "{\"error\":\"ADS1115 missing. Check I2C and restart.\"}");
       return;
     }
-    cli::setExcitation(mode == "on");
     sendExcitationState();
   });
   dashboard.begin(INDEX_HTML, [] () -> const SensorReadings& { return latest; }, &history);
   Serial.printf("[web] dashboard at http://%s/\n", ws.ip.toString().c_str());
+#endif
 
   latest = sampleSensors();
   history.push(latest);
 }
 
 void loop() {
+#ifndef DASHBOARD_USB_ONLY
   dashboard.handleClient();
-  cli::poll(Serial);
+#endif
+  cli::poll(Serial, usbCommand);
   sampleEnvelope();
 
   static uint32_t lastSample = 0;
@@ -221,6 +433,7 @@ void loop() {
     lastSample = millis();
     latest = sampleSensors();
     history.push(latest);
+    if (nowMs() < usbUntilMs && Serial) sendUsbSample();
 
     if (logFsr) {
       Serial.printf("raw=%4d  voltage=%4.0f mV  -> %s\n", latest.fsrRaw,

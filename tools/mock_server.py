@@ -1,85 +1,102 @@
-#!/usr/bin/env python3
-"""Serve web/index.html with a fake /api so the dashboard can be edited without
-flashing the board.
-
-    python3 tools/mock_server.py        # then open http://localhost:8000
-"""
-import json
+"""Deterministic dashboard fixtures. All data served here is simulated."""
+import argparse
+from collections import deque
 import math
-import random
+import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
-INDEX = Path(__file__).resolve().parent.parent / "web" / "index.html"
-PERIOD_MS = 500
-START = time.time()
-history = []
-tare_mv = 0.0
+from dashboard_server import serve
 
 
-def sample(t):
-    fsr_phase = t % 8
-    fsr_mv = 60 + 2400 * (math.sin(fsr_phase / 3 * math.pi) if fsr_phase < 3 else 0) + random.uniform(-15, 15)
-    pct = max(0.0, min(100.0, (fsr_mv - tare_mv) / (3000 - tare_mv) * 100))
-    c1 = 900 + 250 * math.sin(t / 30) + random.uniform(-12, 12)
-    c2 = 1800 + 150 * math.sin(t / 17 + 2) + random.uniform(-12, 12)
-    raw = max(0, min(4095, int(fsr_mv / 3300 * 4095)))
-    us = lambda mv: 1e6 / (10000 * (3300 - mv) / mv)
-    return {
-        "t": round(t, 2),
-        "temp": [round(25 + 2.5 * math.sin(t / 20) + random.uniform(-0.05, 0.05), 2),
-                 round(28 + 1.7 * math.sin(t / 13 + 1) + random.uniform(-0.05, 0.05), 2)],
-        "fsr": {"pct": round(pct, 1), "mv": round(fsr_mv), "raw": raw,
-                "level": "none" if raw < 50 else "light" if raw < 1000 else "medium" if raw < 2500 else "hard"},
-        "cond": [{"mv": round(c1), "us": round(us(c1), 1)}, {"mv": round(c2), "us": round(us(c2), 1)}],
-    }
+class Simulation:
+    def __init__(self, profile):
+        self.profile = profile
+        self.start = time.monotonic()
+        self.enabled = False
+        self.exc_rev = self.tare_rev = 0
+        self.zero = 0
+        self.seq = 0
+        self.history = deque(maxlen=360)
+        self.fast = deque(maxlen=1200)
+        self.probes = [{"mv": None, "us": None, "t": 0, "sat": False} for _ in range(2)]
+        self.lock = threading.Lock()
+        self.enabled_at = 0
 
+    def signals(self, t):
+        phase = max(0, t - self.enabled_at)
+        ramp = min(max(0, phase - 26), max(0, 230 - phase), 95)
+        active = 70 < phase < 145
+        wet = ramp * 0.27 if self.profile != "heat" else 0
+        heat = ramp * 0.025 if self.profile != "wet" else 0
+        common = ramp * 0.6 if self.profile == "common" else 0
+        if self.profile == "common":
+            wet = heat = 0
+        load = (780 + 780 * max(0, math.sin(t * 2 * math.pi * 1.1))) if active else 0
+        return wet, heat, common, 90 + load + 3 * math.sin(t * 3)
 
-def tick():
-    t = time.time() - START
-    while not history or t - history[-1]["t"] >= PERIOD_MS / 1000:
-        nt = (history[-1]["t"] + PERIOD_MS / 1000) if history else t
-        history.append(sample(nt))
-        del history[:-360]
+    def fsr(self, mv):
+        return {"pct": max(0, (mv - self.zero) / (3100 - self.zero) * 100),
+                "mv": mv, "raw": round(mv / 3300 * 4095), "level": "medium" if mv > 800 else "light"}
 
+    def tick(self):
+        end = int((time.monotonic() - self.start) * 50)
+        self.seq = max(self.seq, end - 1200)
+        while self.seq < end:
+            self.seq += 1
+            t = self.seq / 50
+            wet, heat, common, mv = self.signals(t)
+            force = self.fsr(mv)
+            self.fast.append([self.seq, t, force["pct"], mv, force["raw"]])
+            phase = t - self.enabled_at
+            fault = self.profile == "faults" and 45 < phase < 75
+            if self.enabled and self.seq % 44 == 0 and not (fault and phase > 55):
+                channel = (self.seq // 44) % 2
+                self.probes[channel] = {"mv": None if fault else 36 + channel * 4 + common +
+                                        (wet if channel == 0 else 0) + 0.2 * math.sin(t),
+                                        "us": None, "t": t, "sat": fault}
+            if self.seq % 25 == 0:
+                self.history.append({"t": t, "boot": 1, "excRev": self.exc_rev, "tareRev": self.tare_rev,
+                                     "enabled": self.enabled, "autoProbe": True, "hz": 5000,
+                                     "tempT": [t, t], "temp": [None if fault else 29 + heat + common / 10,
+                                                               28 + common / 10],
+                                     "fsr": {**force, "t": t, "sat": False}, "cond": self.probes.copy()})
 
-class Handler(BaseHTTPRequestHandler):
-    def send(self, code, body, ctype="application/json"):
-        data = body.encode() if isinstance(body, str) else body
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
+    def get(self, path, after):
+        with self.lock:
+            self.tick()
+            if path == "/api/info":
+                return 200, {"name": "Bench simulator", "transport": "mock", "simulated": "all sensors",
+                             "periodMs": 500, "historyLen": 360}
+            if path == "/api/excitation":
+                return 200, {"enabled": self.enabled, "autoProbe": True, "hz": 5000}
+            if path == "/api/history":
+                return 200, [p for p in self.history if p["t"] > after]
+            if path == "/api/fast":
+                return 200, [p for p in self.fast if p[0] > after]
+            if path == "/api/latest":
+                return (200, self.history[-1]) if self.history else (503, {"error": "Starting fixture"})
+            return 404, {"error": "Unknown endpoint."}
 
-    def do_GET(self):
-        tick()
-        if self.path == "/":
-            self.send(200, INDEX.read_bytes(), "text/html; charset=utf-8")
-        elif self.path == "/api/info":
-            self.send(200, json.dumps({"name": "Mock ESP32-C6", "simulated": "temperature, pressure, conductance",
-                                       "periodMs": PERIOD_MS, "historyLen": 360}))
-        elif self.path == "/api/latest":
-            self.send(200, json.dumps(history[-1]))
-        elif self.path == "/api/history":
-            self.send(200, json.dumps(history))
-        else:
-            self.send(404, "Not found", "text/plain")
-
-    def do_POST(self):
-        global tare_mv
-        if self.path == "/api/fsr/tare":
-            tick()
-            tare_mv = history[-1]["fsr"]["mv"]
-            self.send(200, '{"ok":true}')
-        else:
-            self.send(404, "Not found", "text/plain")
-
-    def log_message(self, *args):
-        pass
+    def control(self, verb):
+        with self.lock:
+            self.tick()
+            if verb == "tare":
+                mv = self.signals(self.seq / 50)[-1]
+                if 3100 - mv < 500:
+                    return 409, {"error": "Release the sensor before taring."}
+                self.zero = mv
+                self.tare_rev += 1
+                return 200, {"ok": True}
+            self.enabled = verb == "on"
+            self.enabled_at = self.seq / 50
+            self.exc_rev += 1
+            self.probes = [{"mv": None, "us": None, "t": 0, "sat": False} for _ in range(2)]
+            return 200, {"enabled": self.enabled, "autoProbe": True, "hz": 5000}
 
 
 if __name__ == "__main__":
-    print("Mock dashboard on http://localhost:8000")
-    ThreadingHTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--profile", choices=["trial", "wet", "heat", "common", "faults"], default="trial")
+    args = parser.parse_args()
+    serve(Simulation(args.profile), args.port)

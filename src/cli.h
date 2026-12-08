@@ -36,6 +36,7 @@ void execute(const char* line, Print& out);
 
 // Read whatever characters are waiting on `in` (non-blocking) and run each
 // complete line. Echoes replies to the same stream. Call every loop().
-void poll(Stream& in);
+using CommandHandler = bool (*)(const char*, Stream&);
+void poll(Stream& in, CommandHandler handler = nullptr);
 
 }  // namespace cli

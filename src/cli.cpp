@@ -242,7 +242,7 @@ void execute(const char* line, Print& out) {
   else out.printf("unknown command '%s' (type 'help')\n", cmd);
 }
 
-void poll(Stream& in) {
+void poll(Stream& in, CommandHandler handler) {
   // Characters arrive a few at a time; collect them until end of line.
   // Static so a partial line survives between loop() calls.
   static char line[96];
@@ -257,8 +257,10 @@ void poll(Stream& in) {
         in.println("error: line too long, ignored");
       } else if (len > 0) {
         line[len] = '\0';
-        in.printf("> %s\n", line);  // echo, so logs show what was typed
-        execute(line, in);
+        if (!handler || !handler(line, in)) {
+          in.printf("> %s\n", line);
+          execute(line, in);
+        }
       }
       len = 0;
       overflow = false;

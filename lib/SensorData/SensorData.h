@@ -6,11 +6,16 @@
 //   3. fill it in sampleSensors() (src/main.cpp)
 //   4. display it in web/index.html (render())
 #pragma once
-#include <Arduino.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <math.h>
 
 struct SensorReadings {
-  uint32_t timestampMs = 0;                       // millis() when sampled
+  uint64_t timestampMs = 0;
+  uint64_t probeMs[2] = {}, tempMs[2] = {}, forceMs = 0;
+  bool saturated[2] = {}, forceSaturated = false;
+  uint32_t boot = 0, excitationRevision = 0, tareRevision = 0, hz = 0;
+  bool enabled = false, autoProbe = false;                       // millis() when sampled
   float temperatureC[2] = {NAN, NAN};
   float fsrPercent = NAN;
   float fsrMillivolts = NAN;
@@ -20,8 +25,10 @@ struct SensorReadings {
   float conductanceMicrosiemens[2] = {NAN, NAN};
 };
 
+constexpr size_t READING_JSON_SIZE = 768;
+
 // Writes the readings as one JSON object. NAN becomes null.
-// Returns the number of characters written (excluding the terminator).
+// Returns the number of characters written, or zero if the object cannot fit.
 size_t toJson(const SensorReadings& r, char* out, size_t outSize);
 
 // Ring buffer of the most recent N readings. Allocated once, never grows.

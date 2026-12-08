@@ -29,7 +29,7 @@ FsrReading FsrSensor::read() {
   const float span = p_.fullScaleMv - p_.zeroMv;
   float pct = span > 1.0f ? (filtered_ - p_.zeroMv) / span * 100.0f : 0.0f;
   pct = constrain(pct, 0.0f, 100.0f);
-  return {filtered_, pct, raw, classify(raw)};
+  return {mv, filtered_, pct, raw, classify(raw)};
 }
 
 bool FsrSensor::tare(float minSpanMv) {
