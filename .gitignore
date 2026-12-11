@@ -3,3 +3,16 @@
 .DS_Store
 include/secrets.h
 __pycache__/
+
+bench-capture*.jsonl
+.venv/
+
+# Private archive inputs and visual outputs stay in the local workspace.
+data/bench/*.csv
+data/bench/forecast-audit.json
+docs/images/
+hardware/schematic/five-block-rev-a.png
+hardware/schematic/**/exports/*.png
+hardware/schematic/**/exports/*.svg
+hardware/schematic/exports/*.svg
+*.kicad_prl

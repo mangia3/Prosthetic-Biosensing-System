@@ -1,0 +1,21 @@
+interface,source,end point,R1 expectation,physical check
+I2C SDA,ESP32-C6 GPIO23,ADS1115 SDA and both TMP117 SDA,SDA at 3.3 V logic,Trace continuity; verify onboard pull-ups and any translation
+I2C SCL,ESP32-C6 GPIO22,ADS1115 SCL and both TMP117 SCL,SCL at 3.3 V logic,Trace continuity and check bus rise time
+ADC address,ADS1115 ADDR,SCL,0x4B,Verify strap with power off and scan bus
+Temperature covered,TMP117 U3 ADD0,GND,0x48,Scan and warm one sensor to identify channel
+Temperature reference,TMP117 U4 ADD0,V+,0x49,Scan and warm one sensor to identify channel
+DDS data,ESP32-C6 GPIO11,AD9833 module SDATA,Serial data,Verify carrier terminal labels
+DDS clock,ESP32-C6 GPIO10,AD9833 module SCLK,Serial clock,Verify carrier terminal labels
+DDS select,ESP32-C6 GPIO1,AD9833 module FSYNC,Active-low SPI frame select,Verify carrier terminal labels
+DDS output,AD9833 module OUT,R3 filter input,Nominal 2 kHz default,Measure output amplitude and enable transient
+Mux control,ESP32-C6 GPIO20,CD74HC4052E S0,0 covered; 1 reference,Check both directions with unequal dummy loads
+Mux single supply,CD74HC4052E S1 and enable and VEE,GND,0/1 channel restriction single supply,Trace each pin
+ADC envelope,Rectifier D1 cathode,ADS1115 AIN0,Envelope referenced to buffered midpoint,Measure AIN0 at known loads
+ADC midpoint,MCP6024 midpoint buffer output,ADS1115 AIN3,Half the nominal analog rail,Measure midpoint at buffer and AIN3
+FSR,FSR and 10 kOhm pull-down junction,ESP32-C6 GPIO2,Relative voltage loading signal,Verify divider and log known force
+Probe drive,MUX 1Y0/1Y1,R15/R16 to ring,100 kOhm in each drive lead in course CAD,Inspect fitted resistance and ring polarity
+Probe return,MUX 2Y0/2Y1,R14/R17 to disc,100 kOhm in each return lead in course CAD,Inspect fitted resistance and disc polarity
+Analog supply,3xAA via MCP1700-3302E/TO,Analog 3.3 V,Rev A topology proposed,Identify actual regulator and measure loaded rails
+MCU supply,External board bench input,DevKit 5 V input,Defined supply interface separate from analog rail,Verify input source and regulator on actual board
+Ground,Analog and board ground,Common circuit reference,Separate rail sources with common return,Trace continuity and inspect source interactions
+I2C pull-ups,Optional 4.7 kOhm resistors R10/R11,SDA/SCL to analog 3.3 V,DNP unless measured bus requires them,Identify breakout values and measure equivalent

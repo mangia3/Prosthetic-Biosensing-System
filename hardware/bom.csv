@@ -1,0 +1,20 @@
+designators,qty,documented value or part,source or R1 role,as-built status
+U1,1,ESP32-C6-DevKitC-1,Firmware board and board power input,Verify board revision and pin labels
+U2,1,MCP6024,Four op amps for midpoint/filter/TIA/rectification,Verify fitted suffix and decoupling
+U3 U4,2,TMP117,Temperature pair,Verify breakout and address straps
+U5,1,CD74HC4052E,Dual analog probe selection,Verify supply and unused pins
+U6,1,AD9833 module,Later course CAD and firmware DDS,Verify exact carrier oscillator and header
+U7,1,ADS1115,Envelope and midpoint ADC,Verify carrier regulator and ADDR strap
+U8,1,MCP1700-3302E/TO,Rev A analog 3.3 V regulator proposal,Verify physically installed regulator and bypass
+R1 R2 R3 R4 R9,5,10 kOhm,Rev A midpoint filter and FSR divider,Verify values and tolerances
+R5 R6 R7 R8,4,100 kOhm,Rev A rebias current limitation TIA and envelope hold,Verify values and tolerances
+R10 R11,2,4.7 kOhm DNP,Optional pull-ups from Rev A,Check actual breakout bus resistance
+R14 R15 R16 R17,4,100 kOhm,Later CAD probe lead limiters,Verify each fitted lead resistor
+C1 C2,2,10 nF,Sallen-Key reconstruction filter,Verify dielectric and value
+C3 C4,2,1 uF,AC coupling and envelope hold,Verify capacitor type value and orientation
+C6,1,100 pF,Later CAD TIA feedback capacitor,Verify fitted part
+C7 C8,2,1 uF,Rev A LDO input/output bypass renumbered in R1,Verify parts and regulator requirements
+D1 D6 D7 D8 D9 D10 D11 D12 D13,9,1N4148,Detector and retained rail clamps,Verify orientation and part markings
+FSR1,1,Local force-sensitive resistor,Voltage-divider input,Verify model and fixture
+P1 P2,2,Concentric disc + ring pairs,Logical pad 1 outer and pad 2 inner,Verify electrode dimensions material routing and strain relief
+BT1,1,3xAA battery reference,Rev A analog supply proposal,Verify actual chemistry and mounting
