@@ -1,0 +1,28 @@
+{
+  "file": "session-v2.0.csv",
+  "original_name": "prosthetic-session(1).csv",
+  "sha256": "fb0b789557f4b6a72a1085547da633d61d4059538cdcba62df4b9133c35bd179",
+  "analytics_version": "2.0",
+  "transport": "usb",
+  "simulated_field": "blank; provenance user-reported prior bench test",
+  "session_date": null,
+  "clinical_validation": false,
+  "publication_permissions": "pending team confirmation; local review only",
+  "consent_or_ethics_record": null,
+  "source_hardware_revision": null,
+  "units": {
+    "time": "device seconds",
+    "electrodes": "envelope mV",
+    "temperature": "deg C",
+    "FSR": "percent configured voltage range",
+    "loading_change": "percentage points",
+    "exposure": "index seconds"
+  },
+  "figure_generator": "tools/plot_archived_session.py",
+  "figures": {
+    "docs\\images\\results\\recorded-bench-session.png": "e80c9a8a3e4b5224813aac40cfc64674c676896dcefd393be1d3a5b1edc90cb5",
+    "docs\\images\\results\\recorded-bench-session.svg": "a7496fe1ea26f3d59174e253dc57ed03281fd7c5e013680dacd6b253415d274e",
+    "docs\\images\\results\\recorded-thermal-recovery.png": "5159d3e614bbc6db53bc6a865c4c375e3495f7df0d33802dda7f3789220e8e49",
+    "docs\\images\\results\\recorded-thermal-recovery.svg": "83bf64b0a2b7f153648769fe76dc3fb11a3dbb346220a3a40213a039919cb887"
+  }
+}

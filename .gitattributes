@@ -1,0 +1,7 @@
+data/bench/session-v2.0.csv -text
+hardware/schematic/ece6781-final-project.kicad_sch -text
+web/index.html text eol=lf
+tools/mock_server.py text eol=lf
+tools/replay_server.py text eol=lf
+tools/playback.py text eol=lf
+docs/images/results/*.svg -text

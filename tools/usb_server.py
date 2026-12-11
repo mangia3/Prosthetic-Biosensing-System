@@ -2,6 +2,8 @@
 import argparse
 from collections import deque
 import json
+from pathlib import Path
+import sys
 import threading
 import time
 
@@ -12,8 +14,11 @@ from dashboard_server import serve
 
 
 class Bridge:
-    def __init__(self, port):
+    def __init__(self, port, archive=None):
         self.port = port
+        self.archive = archive
+        self.archive_error = None
+        self.archived_packets = 0
         self.link = None
         self.lock = threading.Lock()
         self.samples = deque(maxlen=360)
@@ -71,7 +76,18 @@ class Bridge:
                     self.samples.clear()
                 if not self.samples or sample["t"] > self.samples[-1]["t"]:
                     cursor = self.fast[-1][0] if self.fast else 0
-                    self.fast.extend(row for row in packet.get("fast", []) if row[0] > cursor)
+                    fast = [row for row in packet.get("fast",[]) if row[0]>cursor]
+                    self.fast.extend(fast)
+                    if self.archive and self.archive_error is None:
+                        try:
+                            entry = {"schema":1,"transport":"usb","simulated":packet.get("simulated",""),
+                                     "sample":sample,"fast":fast}
+                            self.archive.write(json.dumps(entry,allow_nan=False,separators=(",",":"))+"\n")
+                            self.archive.flush()
+                            self.archived_packets += 1
+                        except (OSError,ValueError) as exc:
+                            self.archive_error = str(exc)
+                            print(f"USB archive stopped: {exc}",file=sys.stderr,flush=True)
                     self.samples.append(sample)
                     self.simulated = packet.get("simulated", "")
                     self.last_seen = time.monotonic()
@@ -85,7 +101,9 @@ class Bridge:
         with self.lock:
             if path == "/api/info":
                 return 200, {"name": "ESP32-C6", "transport": "usb", "simulated": self.simulated,
-                             "periodMs": 500, "historyLen": self.samples.maxlen}
+                             "periodMs": 500, "historyLen": self.samples.maxlen,
+                             "archiveEnabled":self.archive is not None,"archiveError":self.archive_error,
+                             "archivedPackets":self.archived_packets}
             if not self.online():
                 return 503, {"error": f"Waiting for telemetry from {self.port}."}
             latest = self.samples[-1]
@@ -130,13 +148,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", help="USB COM port or /dev device")
     parser.add_argument("--http-port", type=int, default=8000)
+    parser.add_argument("--archive",type=Path,help="Write received USB samples and fast rows to a new JSONL file")
     parser.add_argument("--list", action="store_true", help="List serial devices and exit")
     args = parser.parse_args()
     if args.list:
         for entry in list_ports.comports():
             print(f"{entry.device}  {entry.description}")
     elif args.port:
-        serve(Bridge(args.port), args.http_port)
+        if args.archive:
+            with args.archive.open("x",encoding="utf-8",newline="\n") as archive:
+                serve(Bridge(args.port,archive),args.http_port)
+        else:
+            serve(Bridge(args.port),args.http_port)
     else:
         parser.error("specify --port or use --list to find the ESP32")
 

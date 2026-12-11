@@ -1,0 +1,31 @@
+{
+  "verifiedDate": "2026-12-10",
+  "host": "Windows x86_64",
+  "platformioCore": "6.2.0",
+  "espressif32Platform": "61.04.00",
+  "arduinoEsp32": "4.0.0",
+  "esp32RiscVToolchain": "15.2.0+20251204",
+  "hostGcc": "16.2.0",
+  "node": "24.19.0",
+  "python": "3.14.6",
+  "playwright": "1.52.0",
+  "kicad": "10.0.6",
+  "baseCommit": "e192cb3cd1caeb449ae61785514a70841ae2e7c8",
+  "dashboardSha256": "5b320f25be3c7c5aef8794b2deed6e13b12ac362553fbe7277d12dd80e70d7a0",
+  "firmware": {
+    "esp32-c6-devkitc-1": {
+      "bytes": 1316624,
+      "sha256": "75aa3bcb2dbe26a2ec1a6343933d230610d2640e5a377bcc45cb969c81572c75"
+    },
+    "esp32-c6-usb": {
+      "bytes": 574048,
+      "sha256": "5f0f624c13cfee049b9297b0c38b50b2d4c5e609fb1ea1faf10c03e6d662872d"
+    }
+  },
+  "testCounts": {
+    "node": 21,
+    "python": 7,
+    "native": 23
+  },
+  "hardwareFlashed": false
+}

@@ -1,0 +1,12 @@
+{
+  "generator": "tools/mock_server.py",
+  "analytics": "3.0-research",
+  "scenario": "trial",
+  "captureSeed": 4781,
+  "verificationSeeds": [4782, 4783],
+  "snapshotIntervalSeconds": 0.5,
+  "muxIntervalSeconds": 0.88,
+  "fastIntervalSeconds": 0.02,
+  "annotationsSeconds": {"baseline": 150, "recoveryStart": 500, "recoveryEnd": 640},
+  "source": "deterministic illustrative simulation"
+}

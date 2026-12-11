@@ -1,0 +1,909 @@
+{
+    "$schema": "https://schemas.kicad.org/erc.v1.json",
+    "coordinate_units": "mm",
+    "date": "2026-12-10T21:22:18",
+    "ignored_checks": [
+        {
+            "description": "Global label only appears once in the schematic",
+            "key": "single_global_label"
+        },
+        {
+            "description": "Four connection points are joined together",
+            "key": "four_way_junction"
+        },
+        {
+            "description": "SPICE model issue",
+            "key": "simulation_model_issue"
+        },
+        {
+            "description": "Assigned footprint doesn't match footprint filters",
+            "key": "footprint_filter"
+        }
+    ],
+    "included_severities": [
+        "error",
+        "warning",
+        "exclusion"
+    ],
+    "kicad_version": "10.0.6",
+    "sheets": [
+        {
+            "path": "/",
+            "uuid_path": "/ff8a484c-6777-4919-9743-4e8f6cd320d9",
+            "violations": [
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U3 Pin 4 [ADD0, Input, Line]",
+                            "pos": {
+                                "x": 0.3175,
+                                "y": 1.4478
+                            },
+                            "uuid": "6375cf17-9969-4d13-9a55-f2b67b9a99db"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Input pin not driven by any Output pins",
+                    "items": [
+                        {
+                            "description": "Symbol U3 Pin 4 [ADD0, Input, Line]",
+                            "pos": {
+                                "x": 0.3175,
+                                "y": 1.4478
+                            },
+                            "uuid": "6375cf17-9969-4d13-9a55-f2b67b9a99db"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_driven"
+                },
+                {
+                    "description": "Input pin not driven by any Output pins",
+                    "items": [
+                        {
+                            "description": "Symbol U6 Pin 3 [SDATA, Input, Line]",
+                            "pos": {
+                                "x": 0.3937,
+                                "y": 0.8001
+                            },
+                            "uuid": "97bb6a09-88a0-4a59-af2f-ebb991697391"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_driven"
+                },
+                {
+                    "description": "Input pin not driven by any Output pins",
+                    "items": [
+                        {
+                            "description": "Symbol U6 Pin 4 [SCLK, Input, Line]",
+                            "pos": {
+                                "x": 0.3937,
+                                "y": 0.8382
+                            },
+                            "uuid": "fe01dd38-47af-4aba-874e-53a9afdd58de"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_driven"
+                },
+                {
+                    "description": "Input pin not driven by any Output pins",
+                    "items": [
+                        {
+                            "description": "Symbol U6 Pin 5 [FSYNC, Input, Line]",
+                            "pos": {
+                                "x": 0.5969,
+                                "y": 0.8001
+                            },
+                            "uuid": "408e23d5-9ba7-480b-9b29-3af5312e4413"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_driven"
+                },
+                {
+                    "description": "Pin  on symbol 'P1' is connected to different nets: Net-(P1-Inner) and Net-(P1-Outer)",
+                    "items": [
+                        {
+                            "description": "Symbol P1 Pin  [Inner, Input, Line]",
+                            "pos": {
+                                "x": 1.2065,
+                                "y": 1.016
+                            },
+                            "uuid": "ee59afae-9136-4572-855a-19178156f6f9"
+                        },
+                        {
+                            "description": "Symbol P1 Pin  [Outer, Passive, Line]",
+                            "pos": {
+                                "x": 1.1557,
+                                "y": 1.016
+                            },
+                            "uuid": "93a97800-3a01-45c3-8669-8ebe07eab34f"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "duplicate_pins"
+                },
+                {
+                    "description": "Input Power pin not driven by any Output Power pins",
+                    "items": [
+                        {
+                            "description": "Symbol #PWR01 Pin 1 [Power input, Line]",
+                            "pos": {
+                                "x": 1.2954,
+                                "y": 0.5715
+                            },
+                            "uuid": "0c6eafdd-c53e-4ee5-bdf5-fe9109b5f40a"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "power_pin_not_driven"
+                },
+                {
+                    "description": "Input Power pin not driven by any Output Power pins",
+                    "items": [
+                        {
+                            "description": "Symbol #PWR02 Pin 1 [Power input, Line]",
+                            "pos": {
+                                "x": 1.4732,
+                                "y": 0.3556
+                            },
+                            "uuid": "5aefbb3d-77da-4144-bacc-a28ab067e3be"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "power_pin_not_driven"
+                },
+                {
+                    "description": "Pin  on symbol 'P2' is connected to different nets: Net-(P2-Inner) and Net-(P2-Outer)",
+                    "items": [
+                        {
+                            "description": "Symbol P2 Pin  [Inner, Input, Line]",
+                            "pos": {
+                                "x": 1.778,
+                                "y": 1.016
+                            },
+                            "uuid": "2cb83de0-74f9-45d4-a13a-fdbbcdd61ef7"
+                        },
+                        {
+                            "description": "Symbol P2 Pin  [Outer, Passive, Line]",
+                            "pos": {
+                                "x": 1.7272,
+                                "y": 1.016
+                            },
+                            "uuid": "1027475e-00f3-485c-842a-e019e994f565"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "duplicate_pins"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 1 [3V3, Power input, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.1176
+                            },
+                            "uuid": "89a3b111-3b70-4f8f-866b-1e5305c7577f"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Input Power pin not driven by any Output Power pins",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 1 [3V3, Power input, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.1176
+                            },
+                            "uuid": "89a3b111-3b70-4f8f-866b-1e5305c7577f"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "power_pin_not_driven"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 2 [EN/RESET, Input, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.143
+                            },
+                            "uuid": "ff2b89eb-1009-464f-9992-b27fc847574f"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Input pin not driven by any Output pins",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 2 [EN/RESET, Input, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.143
+                            },
+                            "uuid": "ff2b89eb-1009-464f-9992-b27fc847574f"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_driven"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 3 [GPIO4/MTMS, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.1684
+                            },
+                            "uuid": "c77cb095-6010-4a33-ac0e-95964f9c32a6"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 4 [GPIO5/MTDI, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.1938
+                            },
+                            "uuid": "6b2b1f77-fe94-49f9-aac0-c13dc35136c9"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 5 [GPIO6, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.2192
+                            },
+                            "uuid": "97e3864c-74d5-4b0d-acf1-6dcda06bb0d7"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 6 [GPIO7, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.2446
+                            },
+                            "uuid": "d2db5f3e-3c0e-439e-aae5-a3229693bec9"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 7 [GPIO0, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.27
+                            },
+                            "uuid": "65bc047a-33dd-43bc-b6cc-d7ab1c76f36f"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 8 [GPIO1, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.2954
+                            },
+                            "uuid": "f77c172a-4042-492b-a45b-a9ddd0bdf120"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 9 [GPIO8/BOOT, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.3208
+                            },
+                            "uuid": "99c71f16-6278-44a4-990b-3cf45390b4cd"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 10 [GPIO10, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.3462
+                            },
+                            "uuid": "c558d006-e8b0-4373-a842-51679c283f53"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 11 [GPIO11, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.3716
+                            },
+                            "uuid": "4844b62a-8518-4b40-8b3b-7b6d9c261bcf"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 12 [GPIO2, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.397
+                            },
+                            "uuid": "b6c804e5-a2b2-4dd7-bf1a-24895c092845"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 13 [GPIO3, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.4224
+                            },
+                            "uuid": "33b4dd82-4154-4dc3-83ba-910f84df385a"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Input Power pin not driven by any Output Power pins",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 14 [5V, Power input, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.4478
+                            },
+                            "uuid": "66a4b5c3-c1ad-46b9-b426-15fce33ce2c9"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "power_pin_not_driven"
+                },
+                {
+                    "description": "Input Power pin not driven by any Output Power pins",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 15 [GND, Power input, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.4732
+                            },
+                            "uuid": "892f8acb-d62f-422c-aec6-684a814018ad"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "power_pin_not_driven"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U7 Pin 5 [AIN1, Input, Line]",
+                            "pos": {
+                                "x": 2.2987,
+                                "y": 0.5461
+                            },
+                            "uuid": "fbb06eba-5da6-4262-832f-2cd23c5afdfb"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Input pin not driven by any Output pins",
+                    "items": [
+                        {
+                            "description": "Symbol U7 Pin 5 [AIN1, Input, Line]",
+                            "pos": {
+                                "x": 2.2987,
+                                "y": 0.5461
+                            },
+                            "uuid": "fbb06eba-5da6-4262-832f-2cd23c5afdfb"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_driven"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U7 Pin 6 [AIN2, Input, Line]",
+                            "pos": {
+                                "x": 2.2987,
+                                "y": 0.5715
+                            },
+                            "uuid": "95124984-dfdb-492b-9c05-cc0ce2bbb9db"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Input pin not driven by any Output pins",
+                    "items": [
+                        {
+                            "description": "Symbol U7 Pin 6 [AIN2, Input, Line]",
+                            "pos": {
+                                "x": 2.2987,
+                                "y": 0.5715
+                            },
+                            "uuid": "95124984-dfdb-492b-9c05-cc0ce2bbb9db"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_driven"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U7 Pin 7 [AIN3, Input, Line]",
+                            "pos": {
+                                "x": 2.2987,
+                                "y": 0.5969
+                            },
+                            "uuid": "e0984adf-c9be-433a-b723-e5957dd8c98b"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Input pin not driven by any Output pins",
+                    "items": [
+                        {
+                            "description": "Symbol U7 Pin 7 [AIN3, Input, Line]",
+                            "pos": {
+                                "x": 2.2987,
+                                "y": 0.5969
+                            },
+                            "uuid": "e0984adf-c9be-433a-b723-e5957dd8c98b"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_driven"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 32 [GND, Power input, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.1176
+                            },
+                            "uuid": "c55bc500-d099-4ec6-a9ff-ff9273cf7ecb"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Input Power pin not driven by any Output Power pins",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 32 [GND, Power input, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.1176
+                            },
+                            "uuid": "c55bc500-d099-4ec6-a9ff-ff9273cf7ecb"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "power_pin_not_driven"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 31 [GPIO16/U0TXD, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.143
+                            },
+                            "uuid": "275dd1fe-e6db-494f-9327-cb6eb307398f"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 30 [GPIO17/U0RXD, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.1684
+                            },
+                            "uuid": "b707dd06-35ff-486d-82b7-32509b754d74"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 29 [GPIO15/JTAG, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.1938
+                            },
+                            "uuid": "d98ad523-cb9b-427f-bbb6-f49e177fd7c1"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 28 [GPIO23, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.2192
+                            },
+                            "uuid": "66e4fae8-a96f-4954-a795-3cafd512dfe0"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 27 [GPIO22, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.2446
+                            },
+                            "uuid": "c9d2b693-e6de-4022-bcd5-896a607ec417"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 26 [GPIO21, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.27
+                            },
+                            "uuid": "d1310433-8ede-46ed-a15a-60de7691d0f6"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 24 [GPIO19, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.3208
+                            },
+                            "uuid": "d0b92a7c-87f4-4aa1-92d4-35a1e13ed664"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 21 [GND, Power input, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.397
+                            },
+                            "uuid": "9d780fe1-2aef-4b1f-8337-3754f302b1e8"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Input Power pin not driven by any Output Power pins",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 21 [GND, Power input, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.397
+                            },
+                            "uuid": "9d780fe1-2aef-4b1f-8337-3754f302b1e8"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "power_pin_not_driven"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 20 [GPIO13/USB_D+, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.4224
+                            },
+                            "uuid": "8ae055b8-d0ab-4b36-9067-8efe1305e19c"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 19 [GPIO12/USB_D-, Bidirectional, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.4478
+                            },
+                            "uuid": "a21d6821-54aa-4ab2-a49f-948e0bcb0642"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Pin not connected",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 18 [GND, Power input, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.4732
+                            },
+                            "uuid": "53f78332-d561-4889-8770-83a6be3e22f5"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "pin_not_connected"
+                },
+                {
+                    "description": "Input Power pin not driven by any Output Power pins",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 18 [GND, Power input, Line]",
+                            "pos": {
+                                "x": 2.667,
+                                "y": 1.4732
+                            },
+                            "uuid": "53f78332-d561-4889-8770-83a6be3e22f5"
+                        }
+                    ],
+                    "severity": "error",
+                    "type": "power_pin_not_driven"
+                },
+                {
+                    "description": "Label connected to only one pin",
+                    "items": [
+                        {
+                            "description": "Label 'GPIO11'",
+                            "pos": {
+                                "x": 0.3937,
+                                "y": 0.8001
+                            },
+                            "uuid": "68d2729e-f07a-4658-b9af-746d82e0c2a5"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "isolated_pin_label"
+                },
+                {
+                    "description": "Label connected to only one pin",
+                    "items": [
+                        {
+                            "description": "Label 'GPIO10'",
+                            "pos": {
+                                "x": 0.3937,
+                                "y": 0.8382
+                            },
+                            "uuid": "b7d40670-3cd2-4f93-bf28-bda7e429c152"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "isolated_pin_label"
+                },
+                {
+                    "description": "The current configuration does not include the symbol library 'Global'",
+                    "items": [
+                        {
+                            "description": "Symbol U6 [AD9833]",
+                            "pos": {
+                                "x": 0.4191,
+                                "y": 0.7239
+                            },
+                            "uuid": "a30f81b0-e495-447e-b598-8880eb5ecda6"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "lib_symbol_issues"
+                },
+                {
+                    "description": "Label connected to only one pin",
+                    "items": [
+                        {
+                            "description": "Label 'GPIO1'",
+                            "pos": {
+                                "x": 0.5969,
+                                "y": 0.8001
+                            },
+                            "uuid": "79210dd3-6195-43b3-9efa-f8ce932e23e5"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "isolated_pin_label"
+                },
+                {
+                    "description": "The current configuration does not include the symbol library 'Global'",
+                    "items": [
+                        {
+                            "description": "Symbol P1 [Copper_Probe]",
+                            "pos": {
+                                "x": 1.2573,
+                                "y": 1.0414
+                            },
+                            "uuid": "a473fb9f-3d99-40f9-b307-41d99479a43a"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "lib_symbol_issues"
+                },
+                {
+                    "description": "The current configuration does not include the symbol library 'Global'",
+                    "items": [
+                        {
+                            "description": "Symbol U5 [CD74HC4052E]",
+                            "pos": {
+                                "x": 1.3462,
+                                "y": 0.381
+                            },
+                            "uuid": "72f182ad-4577-4909-8b7d-f88103cd0f06"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "lib_symbol_issues"
+                },
+                {
+                    "description": "The current configuration does not include the symbol library 'Global'",
+                    "items": [
+                        {
+                            "description": "Symbol P2 [Copper_Probe]",
+                            "pos": {
+                                "x": 1.8288,
+                                "y": 1.0414
+                            },
+                            "uuid": "538761a6-a801-421d-b54f-184c82a82df0"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "lib_symbol_issues"
+                },
+                {
+                    "description": "Pin GND not connected to ground net",
+                    "items": [
+                        {
+                            "description": "Symbol U1 Pin 15 [GND, Power input, Line]",
+                            "pos": {
+                                "x": 2.159,
+                                "y": 1.4732
+                            },
+                            "uuid": "892f8acb-d62f-422c-aec6-684a814018ad"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "ground_pin_not_ground"
+                },
+                {
+                    "description": "The current configuration does not include the footprint library 'PCM_Espressif'",
+                    "items": [
+                        {
+                            "description": "Symbol U1 [ESP32-C6-DevKitC-1]",
+                            "pos": {
+                                "x": 2.413,
+                                "y": 1.2954
+                            },
+                            "uuid": "f062836d-b2ca-49c5-96fa-66dea3aa095d"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "footprint_link_issues"
+                },
+                {
+                    "description": "The current configuration does not include the symbol library 'PCM_Espressif'",
+                    "items": [
+                        {
+                            "description": "Symbol U1 [ESP32-C6-DevKitC-1]",
+                            "pos": {
+                                "x": 2.413,
+                                "y": 1.2954
+                            },
+                            "uuid": "f062836d-b2ca-49c5-96fa-66dea3aa095d"
+                        }
+                    ],
+                    "severity": "warning",
+                    "type": "lib_symbol_issues"
+                }
+            ]
+        }
+    ],
+    "source": "ece6781-final-project.kicad_sch"
+}

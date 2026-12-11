@@ -1,5 +1,6 @@
 ﻿"""Local HTTP API shared by the USB bridge and dashboard simulator."""
 import json
+import math
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -25,6 +26,8 @@ def serve(backend, port):
                 return
             try:
                 after = float(parse_qs(url.query).get("after", [-1])[0])
+                if not math.isfinite(after):
+                    raise ValueError
             except ValueError:
                 self.respond(400, {"error": "Invalid cursor"})
                 return
@@ -39,7 +42,21 @@ def serve(backend, port):
             ):
                 self.respond(403, {"error": "Use the local dashboard to control the device."})
                 return
-            if self.command == "POST" and self.path == "/api/fsr/tare":
+            if self.command == "POST" and self.path == "/api/playback" and hasattr(backend,"playback"):
+                length = self.headers.get("Content-Length","")
+                body = self.rfile.read(int(length)).decode("ascii",errors="replace") if length.isdecimal() and 0<int(length)<=16 else ""
+                if body in ("pause","resume"):
+                    self.respond(*backend.playback(body))
+                    return
+                try:
+                    step = float(body)
+                    if not 0<step<=20:
+                        raise ValueError
+                except ValueError:
+                    self.respond(400,{"error":"Use pause, resume, or a step in (0,20] seconds"})
+                    return
+                self.respond(*backend.playback(step))
+            elif self.command == "POST" and self.path == "/api/fsr/tare":
                 self.respond(*backend.control("tare"))
             elif self.command == "PUT" and self.path == "/api/excitation":
                 length = self.headers.get("Content-Length")

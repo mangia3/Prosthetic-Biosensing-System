@@ -1,6 +1,7 @@
 """Exercise the USB HTTP API with a reconnectable serial fixture."""
 from collections import deque
 from http.server import ThreadingHTTPServer
+import io
 import json
 from pathlib import Path
 import sys
@@ -99,7 +100,8 @@ class UsbApiTest(unittest.TestCase):
             self.fail("USB fixture did not reach expected state")
 
         with patch("serial.Serial",fixture.open), patch.object(dashboard_server,"ThreadingHTTPServer",build_server):
-            bridge = Bridge("fixture")
+            archive = io.StringIO()
+            bridge = Bridge("fixture",archive)
             web = threading.Thread(target=dashboard_server.serve,args=(bridge,port),daemon=True)
             web.start()
             self.assertTrue(ready.wait(4))
@@ -119,6 +121,10 @@ class UsbApiTest(unittest.TestCase):
                 history = get("/api/history")[1]
                 self.assertEqual(len(history),1)
                 self.assertEqual(history[0]["connection"],2)
+                saved = [json.loads(line) for line in archive.getvalue().splitlines()]
+                self.assertEqual([row["sample"]["connection"] for row in saved],[1,2])
+                self.assertEqual([row["fast"][0][0] for row in saved],[1,1])
+                self.assertEqual(get("/api/info")[1]["archivedPackets"],2)
             finally:
                 servers[0].shutdown()
                 web.join(4)
